@@ -487,7 +487,7 @@ def test_the_father_is_the_person_the_name_says():
 
 def test_nominative_relatives_the_whole_name_of_ibn_ulayya_and_unnamed_words():
     assert identity.relative_word("ابوه") == "ابیه" and identity.relative_word("أباه عليه السلام") == "ابیه"
-    assert sanad_parse.strip_nonname("ابن علیه")["core"] == "ابن علیه"
+    assert sanad_parse.strip_nonname("ابن علیه")["core"] == "ابن علیه" and not sanad_parse.not_a_name("ابن علية")
     assert sanad_parse.parse("حدثنا ابن علية عن أيوب عن نافع")["elems"][0]["name"] in ("ابن علیه", "ابن علية")
     assert sanad_parse.is_anon("من أخبره") and sanad_parse.is_anon_group("الثلاثة")
     assert sanad_parse.strip_nonname("الرابع ابو نعيم الحافظ")["core"] == "ابو نعیم"

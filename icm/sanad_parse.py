@@ -284,6 +284,8 @@ def not_a_name(name: str) -> bool:
         return True
     if _starts_with(toks, PROPHET) or (toks[0] in ("النبی", "رسول") and "الله" in toks[:3]):
         return False                                       # the speaker, handled by parse()
+    if len(toks) == 2 and toks[0] in ("ابن", "بن") and toks[1] in ("علیه", "علیها"):
+        return False                                       # «ابن علية», a name, not «ابن» + «عليه [السلام]»
     words = NON_NAME | TRANSMIT | _PROCLITIC | HONORIFIC | LEAD | {"و", "ف", "ثم"}
     if " ".join(toks) in JUNK_ALONE or all(t in words or t in JUNK_ALONE for t in toks):
         return True
