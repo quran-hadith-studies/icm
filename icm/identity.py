@@ -487,7 +487,8 @@ def not_a_narrator(core: str) -> Optional[str]:
         ts = ts[1:]
     if ts and all(t in BOOKISH or t in ("عنه", "فی", "في", "من", "و", "ف") for t in ts) and any(t in BOOKISH for t in ts):
         return "work"                                          # «والتهذيب», «في الكافي», «الكافي عنه»: the books a Bihar-style note cites
-    if all(t in NUMBER_WORDS or t in ORDINAL_WORDS or (t[0] in "وب" and t[1:] in NUMBER_WORDS) for t in toks):
+    if all(t in NUMBER_WORDS or t in ORDINAL_WORDS or (t[0] in "وب" and t[1:] in NUMBER_WORDS) or _place_name(t) for t in toks) and any(
+            t in NUMBER_WORDS or t in ORDINAL_WORDS or (t[0] in "وب" and t[1:] in NUMBER_WORDS) for t in toks):
         return "date"                                          # «مائتين», «ثلاثمائة», «الرابع»
     if len(toks) == 1 and _place_name(toks[0]):
         return "place"                                         # «بنيسابور», «باصفهان»
@@ -578,6 +579,9 @@ def clean_parts(name: str) -> List[str]:
         rest = names.written_key(t0[1:]) if len(t0) > 3 and t0[0] == "ل" else ""
         if rest and v.get(names.written_key(t0), 0) * 20 < v.get(rest, 0) and v.get(rest, 0) >= 20:
             parts[0][0] = t0[1:]                    # «لسعد بن عبد الله»: the lam of «for» is no part of the name (as a glued «و»)
+    for p in parts:
+        while len(p) > 2 and _place_name(p[-1]):
+            p.pop()                                                # «… المفيد بجرجرايا»: where he was is no part of the name
     out = [" ".join(_split_abd(p)) for p in parts if p]
     return [p for p in out if not sanad_parse.not_a_name(p)] or out[:1]
 
@@ -977,7 +981,9 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                     e["auto"] = got
                     n_auto += 1
     n_auto += _pattern_rules(rows, trad)                       # the recurrent shapes the names left open
+    _cited_sources(rows, trad)
     _book_names(rows)
+    _joint(rows, trad)
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
         for e in places:
@@ -1046,6 +1052,7 @@ def _author_again(rows) -> int:
 
 CITED_NAMES = {names.written_key(k): v for k, v in sanad_parse._DATA["cited_names"].items()}
 PROPHET_TITLES = {names.written_key(x) for x in ("رسول الله", "النبي", "نبي الله", "الرسول", "النبي الأكرم", "رسول الله ص")}
+SUGG_FA["cited_source"] = "«الشيخ في التهذيب»: نویسنده‌ی کتابی که نام برده شده است"
 SUGG_FA["cited_name"] = "نامِ مؤلفی که در فهرست «روى مسلم والترمذي …» یا یادداشتِ منبع آمده؛ شخص از جدولِ نام‌های مشهور"
 IMAM_LINEAGE = {names.written_key(k): v for k, v in sanad_parse._DATA["imam_lineage"].items()}
 IMAM_KUNYA_END = {names.written_key(k): v for k, v in sanad_parse._DATA["imam_kunya_end"].items()}
@@ -1092,14 +1099,28 @@ def _title_tokens(s: str) -> frozenset:
     return frozenset(t[1:] if t.startswith("ا") and len(t) > 4 else t for t in (bare(x) for x in names.written_key(re.sub(r"\([^)]*\)", " ", s)).split()))
 
 
-def _source_author(rec: Optional[dict]) -> Optional[str]:
-    """The person who wrote the source a Bihar-style citation names («60 - ك، [إكمال الدين]، أبي عن سعد …»): the bracketed title against the
-    books of ``books_meta.json``, then the authors table; None unless all the books that fit the title have one author, who is known."""
+def _source_title(rec: Optional[dict]) -> Optional[Tuple[str, bool]]:
+    """The source a note names at the head of an isnad: the bracketed title of a Bihar-style citation («ل، [الخصال]، …»), else the words before the
+    first comma when they are exactly the title of a book («المحاسن، عن أبيه»)."""
     global _TITLES
-    m = re.match(r"^\s*[^\[]{0,40}\[\s*([^\]]{3,60}?)\s*\]", (rec or {}).get("sanad") or "")
-    if not m:
+    sanad = (rec or {}).get("sanad") or ""
+    m = re.match(r"^\s*[^\[]{0,40}\[\s*([^\]]{3,60}?)\s*\]", sanad)
+    if m:
+        return m.group(1), True
+    m = re.match(r"^[\s\d\-–/]*([^،\[\]:]{3,40}?)\s*،", sanad)
+    return (m.group(1), False) if m else None
+
+
+def _source_author(rec: Optional[dict]) -> Optional[str]:
+    """The person who wrote the source a citation names, from its title against the books of ``books_meta.json`` and the authors table: the books
+    whose title is exactly the words (else the ones that contain them), the author most of them have (at least 80% of those with a known person)."""
+    global _TITLES
+    got_t = _source_title(rec)
+    if not got_t:
         return None
-    t = m.group(1)
+    t, bracket = got_t
+    shia = ((rec or {}).get("tradition") or "shia") != "sunni"
+    t = ("[" if bracket else "") + ("s:" if shia else "k:") + t
     if t not in _SRC_CACHE:
         if _TITLES is None:
             _TITLES = []
@@ -1109,14 +1130,132 @@ def _source_author(rec: Optional[dict]) -> Optional[str]:
                         _TITLES.append((_title_tokens(b["title"]), b["author"], b.get("death")))
             except OSError:
                 pass
-        want = _title_tokens(t)
-        ids = set()
-        for toks, au, dth in _TITLES:
-            if want and want <= toks:
-                got = authors.lookup(au, dth) if dth else None
-                ids.add((got["ids"][0] if got and len(got.get("ids") or []) == 1 else None))
-        _SRC_CACHE[t] = next(iter(ids)) if len(ids) == 1 else None
+        want = _title_tokens(t.lstrip("[")[2:])
+        ids: Dict[str, int] = defaultdict(int)
+        for exact in (True, False) if bracket else (True,):
+            for toks, au, dth in _TITLES:
+                if want and (toks == want if exact else want <= toks):
+                    got = authors.lookup(au, dth) if dth else None
+                    if got and got.get("ids"):
+                        mine = [i for i in got["ids"] if i.startswith("noor:" if shia else "kg:")]
+                        if mine:
+                            ids[mine[0]] += 1
+            if ids:
+                break
+        best = max(ids.items(), key=lambda x: x[1]) if ids else None
+        _SRC_CACHE[t] = best[0] if best and best[1] >= 0.8 * sum(ids.values()) else None
     return _SRC_CACHE[t]
+
+
+JOINT_MARGIN, JOINT_PREC, JOINT_POOL = 4.0, 0.97, 12
+SUGG_FA["chain_joint"] = "با درنظرگرفتن همه‌ی راویانِ سند با هم (هر نام: چند بار برای هر شخص نوشته شده؛ هر دو راویِ کنارِ هم: چند بار استاد و شاگردند)، این شخص با فاصله‌ی روشن از نامزد بعدی بهترین است"
+
+
+def _joint(rows, trad: Dict[str, str]) -> int:
+    """The chain read as a whole: for the open places of a run of names, every person the name is written for (``names.persons_written``, with
+    the place's own candidates) and how often two neighbours are teacher and student in the databases' chains (``neighbours.around``); a place
+    keeps the person that is best in the best reading of the whole run, when the best reading that gives the place another person is at least
+    ``JOINT_MARGIN`` (natural log) worse. Settled places (exact / automatic) are fixed. Measured on v02's chains that carry ids, with the
+    books left out and a chain that occurs in several books counted once: a margin of 4 or more right in 97% (4), 99.6% (5), 100% (9+) of
+    the places, whether all the places of the chain were open or only the one. ``e["sugg"]`` rule ``chain_joint``: a suggestion."""
+    import math
+    n = 0
+    for ch, rec, places, ks in rows:
+        order = ("noor", "kg") if (trad.get(ch["wid"]) or ch.get("tradition") or "shia") != "sunni" else ("kg", "noor")
+        states: List[Optional[List[Tuple[str, float, int]]]] = []
+        for e, k in zip(places, ks):
+            pid = e.get("exact") or (e["auto"]["id"] if e.get("auto") else None)
+            if pid:
+                states.append([(pid, 0.0, 1)])
+            elif e.get("sugg") and (e["sugg"].get("prec") or 0) >= 0.99:
+                states.append([(e["sugg"]["id"], 0.0, 1)])           # a suggestion this sure stands for the person
+            elif e["kind"] != "name" or e.get("frag") or not k:
+                states.append(None)
+            else:
+                pool = None
+                for db in order:
+                    written = dict(names.persons_written(db, k, JOINT_POOL))
+                    cands = {c["id"] for c in e["cands"][:6] if c["id"].startswith(db + ":")}
+                    ids = {f"{db}:{p}": w for p, w in written.items()}
+                    for c in cands:
+                        ids.setdefault(c, 0)
+                    if e.get("amb"):
+                        ids = {i: w for i, w in ids.items() if i in e["amb"]}
+                    if ids:
+                        tot = sum(ids.values()) + 0.5 * len(ids)
+                        pool = [(i, math.log((w + 0.5) / tot), w) for i, w in ids.items()]
+                        break
+                states.append(pool)
+        i = 0
+        while i < len(places):
+            if states[i] is None:
+                i += 1
+                continue
+            j = i
+            while j < len(places) and states[j] is not None:
+                j += 1
+            seg = states[i:j]
+            if len(seg) > 1 and any(not (e.get("exact") or e.get("auto")) for e in places[i:j]):
+                n += _decode_run(places[i:j], seg, math)
+            i = j
+    return n
+
+
+def _pair_w(a: str, b: str, math) -> float:
+    if a.split(":")[0] != b.split(":")[0]:
+        return 0.0
+    return math.log(1 + neighbours.around(a)[0].get(b, 0))
+
+
+def _decode_run(pl: list, seg: list, math) -> int:
+    m = len(seg)
+    F = [[x[1] for x in seg[0]]]
+    for t in range(1, m):
+        F.append([c[1] + max(F[t - 1][q] + _pair_w(p[0], c[0], math) for q, p in enumerate(seg[t - 1])) for c in seg[t]])
+    B = [None] * m
+    B[m - 1] = [0.0] * len(seg[m - 1])
+    for t in range(m - 2, -1, -1):
+        B[t] = [max(seg[t + 1][q][1] + _pair_w(p[0], seg[t + 1][q][0], math) + B[t + 1][q] for q in range(len(seg[t + 1]))) for p in seg[t]]
+    n = 0
+    for t, e in enumerate(pl):
+        if e.get("exact") or e.get("auto") or len(seg[t]) < 1:
+            continue
+        mm = sorted(((F[t][q] + B[t][q], seg[t][q]) for q in range(len(seg[t]))), key=lambda x: -x[0])
+        best = mm[0][1]
+        margin = mm[0][0] - mm[1][0] if len(mm) > 1 else None
+        if margin is None:
+            ok = best[2] >= 3                                   # the only person this name is ever written for, in at least 3 hadiths
+        else:
+            ok = margin >= JOINT_MARGIN
+        if ok and not e.get("sugg") and (not e.get("amb") or best[0] in e["amb"]):
+            e["sugg"] = dict(id=best[0], rule="chain_joint", n=best[2], tot=best[2], src=best[0].split(":")[0], prec=JOINT_PREC if margin is not None else 0.97,
+                             margin=None if margin is None else round(margin, 2))
+            n += 1
+    return n
+
+
+def _cited_sources(rows, trad: Dict[str, str]) -> None:
+    """«الشيخ في التهذيب، بإسناده عن …»: a title («الشيخ», «القمي») and the book the next place's words name (``فی`` + title) is the author of
+    that book (suggestion ``cited_source``). The places are read from the chain's elements: «الشيخ» is a title for ``not_a_name``."""
+    for ch, rec, _, _ in rows:
+        shia = (trad.get(ch["wid"]) or ch.get("tradition") or "shia") != "sunni"
+        els = [e for e in ch["elems"] if e.get("role") != "collector" and e["kind"] != "collector"]
+        for i, e in enumerate(els):
+            if e.get("exact") or e.get("auto") or e.get("sugg") or e["kind"] != "name":
+                continue
+            nt = norm(e["name"]).split()
+            tt = norm((els[i + 1].get("term") if i + 1 < len(els) else "") or "").split()
+            who, book = None, None
+            if "فی" in nt[1:3] and len(nt) > 2:
+                who, book = nt[:nt.index("فی")], nt[nt.index("فی") + 1:]
+            elif tt[:1] == ["فی"] and len(nt) <= 2:
+                who, book = nt, tt[1:]
+            if who and book:
+                cut = next((j for j, t in enumerate(book) if t in ("باسناده", "بسنده", "عن", "قال", "و", "باسناد", "بإسناده")), len(book))
+                au = _source_author({"sanad": "[" + " ".join(book[:cut][:3]) + "]", "tradition": "shia" if shia else "sunni"})
+                if au and (who == ["الشیخ"] or all(bare(t) in {bare(x) for x in name_tokens(_label(au))} for t in who if t not in ("الشیخ", "السید"))):
+                    e["sugg"] = dict(id=au, rule="cited_source", src="author", prec=0.85)       # the author of the book cited
+                    _sugg_candidate(e)
 
 
 def _pattern_rules(rows, trad: Dict[str, str]) -> int:
@@ -1202,13 +1341,13 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
     return n
 
 
-BOOK_NAME_NEED, BOOK_NAME_SHARE = 10, 0.95
-SUGG_FA["book_name"] = "در همین کتاب این نام در دست‌کم ده جا تعیین‌شده و ۹۵٪ آن‌ها همین شخص است («حدثنا أبو بكر» در مصنف ابن أبي شيبة)"
+BOOK_NAME_NEED, BOOK_NAME_SHARE = 3, 0.95
+SUGG_FA["book_name"] = "در همین کتاب این نام در دست‌کم سه جا تعیین‌شده و ۹۵٪ آن‌ها همین شخص است («حدثنا أبو بكر» در مصنف ابن أبي شيبة)"
 
 
 def _book_names(rows) -> int:
-    """A name that is one person in a book: in the places of one book that an id settled (exact or automatic) at least ten times the written
-    name is the same person in 95% of them (measured on v02: 99.6%), so the places of that name still open in the book get him as a
+    """A name that is one person in a book: in the places of one book that an id settled (exact or automatic) at least three times the written
+    name is the same person in 95% of them (measured on v02, leaving each place out: 99.3% at 3 places, 99.4% at 10), so the places of that name still open in the book get him as a
     suggestion (``e["sugg"]`` rule ``book_name``)."""
     seen: Dict[tuple, Counter] = {}
     for ch, rec, places, ks in rows:
@@ -1283,6 +1422,21 @@ def _father_by_name(pid: str) -> Optional[str]:
     return None
 
 
+SUGG_FA["grandfather_by_name"] = "پدربزرگِ راوی: پدرِ پدرش، هر بار از نامِ او (X بن Y بن Z …) در پایگاه"
+
+
+def _father_of(pid: Optional[str]) -> Optional[str]:
+    """The father of a person: an Imam's from the table, else the databases' pairs (a clear lead), else the person his name says."""
+    if not pid:
+        return None
+    if pid.startswith("noor:") and pid[5:].isdigit():
+        key = _ID2KEY.get(int(pid[5:]))
+        if key:
+            return _NOOR_OF_KEY.get(FATHER.get(key) or "")
+    link, hint = neighbours.father_rule(pid)
+    return (link or hint or {}).get("id") or _father_by_name(pid)
+
+
 def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:
     """What the databases' teacher/student pairs (``icm.neighbours``) say for the places the written names did not settle:
     «عن أبيه» after a known narrator is his father when the databases show one person with the father's name next to him far more
@@ -1304,29 +1458,42 @@ def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:
                 if e["kind"] == "relative":
                     rel = RELATION.get(e["name"])
                     base = pb
-                    if base is None or not prev or any(c.get("derived") for c in e["cands"]) or rel not in ("father", "grandfather"):
+                    if base is None or any(c.get("derived") for c in e["cands"]) or rel not in ("father", "grandfather"):
                         continue
-                    if rel == "grandfather" and not (base["kind"] == "relative" and RELATION.get(base["name"]) == "father"):
+                    weak = None
+                    if not prev and base.get("sugg") and (base["sugg"].get("prec") or 0) >= 0.9:
+                        weak = base["sugg"]["id"]                 # counted from a suggestion: a suggestion, not a link
+                    if not (prev or weak):
                         continue
-                    key = _ID2KEY.get(int(prev.split(":")[1])) if prev.startswith("noor:") and prev.split(":")[1].isdigit() else None
+                    if rel == "grandfather" and base["kind"] == "relative" and RELATION.get(base["name"]) == "father":
+                        rel = "father"                            # «عن أبيه عن جده»: the father of the father
+                    elif rel == "grandfather":                    # «عن جده» counted from a person: the father of his father (suggestion)
+                        g = _father_of(_father_of(prev or weak))
+                        if g and not e.get("sugg"):
+                            e["sugg"] = dict(id=g, rule="grandfather_by_name", src="father", prec=0.9)
+                        continue
+                    key = _ID2KEY.get(int((prev or weak).split(":")[1])) if (prev or weak).startswith("noor:") and (prev or weak).split(":")[1].isdigit() else None
                     if key:                                    # an Imam's father is in the table of Imams, not in the isnads (Sadiq's father is not a «محمد» who sat next to him)
                         fid = _NOOR_OF_KEY.get(FATHER.get(key) or "")
                         if fid:
-                            e["auto"] = dict(id=fid, rule="father_of_prev", n=0, tot=0, src="imams", prec=0.999)
-                            e.pop("sugg", None)
-                            n += 1
-                            changed += 1
+                            if prev:
+                                e["auto"] = dict(id=fid, rule="father_of_prev", n=0, tot=0, src="imams", prec=0.999)
+                                e.pop("sugg", None)
+                                n += 1
+                                changed += 1
+                            elif not e.get("sugg"):
+                                e["sugg"] = dict(id=fid, rule="father_of_prev", src="imams", prec=0.97)
                         continue
-                    link, hint = neighbours.father_rule(prev)
-                    if link:
+                    link, hint = neighbours.father_rule(prev or weak)
+                    if link and prev:
                         e["auto"] = dict(link, src="father")
                         e.pop("sugg", None)
                         n += 1
                         changed += 1
-                    elif hint and not e.get("sugg"):
-                        e["sugg"] = dict(hint, src="father")
-                    elif not e.get("sugg") and rel == "father":
-                        fid = _father_by_name(prev)
+                    elif (link or hint) and not e.get("sugg"):
+                        e["sugg"] = dict(link or hint, src="father")
+                    elif not e.get("sugg"):
+                        fid = _father_by_name(prev or weak)
                         if fid:
                             e["sugg"] = dict(id=fid, rule="father_by_name", src="father", prec=0.97 if fid.startswith("noor:") else 0.9)
                     continue

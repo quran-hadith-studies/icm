@@ -29,6 +29,7 @@ ANON = [norm(x) for x in _DATA["anonymous"]]
 BOOK_TITLES = {norm(x) for x in _DATA["book_titles"]}
 ANON_GROUP = {norm(x) for x in _DATA["anon_group"]}
 ORDINALS = {norm(x) for x in _DATA["ordinals"]}
+TAIL_WORDS = {norm(x) for x in _DATA["tail_words"]}
 ANON_FIRST = {norm(x) for x in ("غيره", "غيرهم", "غيرهما")}         # «غيرهم كلهم»: the others, whatever follows
 ANON_EXTRA = {norm(x) for x in _DATA.get("anon_extra", [])}
 GAPS = [norm(x) for x in _DATA["gap_markers"]]
@@ -228,6 +229,8 @@ def strip_nonname(name: str) -> dict:
         lam = toks[0] in LEAD_LAM
         stripped.append(toks.pop(0))
         reasons.append("connective")
+    if stripped and stripped[-1] in ORDINALS and toks and toks[0] == "عشر":
+        stripped.append(toks.pop(0))                                   # «الثامن عشر ابن بابویه»
     if toks and _starts_with(toks, GAPS_STRIP) and "الی" in toks[:6] and toks.index("الی") + 1 < len(toks):
         j = toks.index("الی") + 1                                       # «وبالاسناد الی ابی عبد الله»: the isnad of the one named
         stripped += toks[:j]
@@ -258,6 +261,12 @@ def strip_nonname(name: str) -> dict:
         if i and _starts_with(rest, GAPS_STRIP):
             stripped += rest
             reasons.append("gap")
+            toks = toks[:i]
+            break
+    for i in range(2, len(toks)):                                      # «… بن محمد بقراءتي», «… التنوخي إملاء», «… سنة سبع»: how it was heard, when
+        if toks[i] in TAIL_WORDS:
+            stripped += toks[i:]
+            reasons.append("connective")
             toks = toks[:i]
             break
     while toks and (toks[-1] in NON_NAME or toks[-1] in TRANSMIT or toks[-1] in ("و", "ف", "ثم")):

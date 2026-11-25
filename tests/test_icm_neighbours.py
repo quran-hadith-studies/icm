@@ -514,3 +514,39 @@ def test_the_prophet_and_amir_al_muminin_in_a_place_and_cited_names():
     long = [_place(x) for x in ("زراره", "محمد بن مسلم", "حماد", "ابان", "الترمذي")]
     _run_patterns(long, ["زراره", "محمد بن مسلم", "حماد", "ابان", "الترمذي"], shia=False)
     assert not long[-1].get("sugg")                                           # in the middle of a long chain: a narrator named Muslim
+
+
+def test_tail_words_places_and_ordinals_are_cut_from_a_name():
+    assert sanad_parse.strip_nonname("القاضي ابو القاسم علي بن المحسن التنوخي املاء")["core"].endswith("التنوخی")
+    assert sanad_parse.strip_nonname("یحیی بن عثمان الحربی سنه سبع")["core"] == "یحیی بن عثمان الحربی"
+    assert sanad_parse.strip_nonname("الثامن عشر ابن بابویه")["core"] == "ابن بابویه"
+    assert identity.clean_parts("احمد بن یحیی بن زهیر بتستر")[0].endswith("زهیر")
+    assert identity.not_a_narrator("بطوس سنه ثمان") == "date" and identity.not_a_narrator("فیما ذکره زکریا") == "wording"
+
+
+def test_the_chain_is_read_as_a_whole_and_a_clear_winner_is_suggested():
+    import math
+    old_pw, old_pairs = identity.names.persons_written, identity.neighbours.around
+    cands = {"سعيد": [(1, 50), (2, 50)], "هشام": [(10, 90), (11, 10)]}
+    identity.names.persons_written = lambda db, k, limit=6: cands.get(k, [])
+    teachers = {"noor:1": {"noor:10": 100}}                # 1 narrated from 10 in 100 hadiths, 2 never from anyone here
+    identity.neighbours.around = lambda pid: (teachers.get(pid, {}), {})
+    try:
+        a = dict(i=1, name="سعید", kind="name", exact=None, cands=[])
+        b = dict(i=2, name="هشام", kind="name", exact="noor:10", cands=[])
+        n = identity._joint([(dict(wid="w", elems=[a, b], tradition="shia"), None, [a, b], ["سعيد", "هشام"])], {"w": "shia"})
+    finally:
+        identity.names.persons_written, identity.neighbours.around = old_pw, old_pairs
+    assert n == 1 and a["sugg"]["id"] == "noor:1" and a["sugg"]["rule"] == "chain_joint" and a["sugg"]["margin"] >= 4
+
+
+def test_a_relative_counted_from_a_suggestion_is_a_suggestion_and_the_grandfather_comes_from_the_name():
+    old = identity._father_by_name
+    identity._father_by_name = lambda pid: {"noor:1": "noor:2", "noor:2": "noor:3"}.get(pid)
+    try:
+        base = dict(i=1, name="سعید", kind="name", exact=None, cands=[], sugg=dict(id="noor:1", rule="book_name", prec=0.99))
+        rel = dict(i=2, name="جده", kind="relative", exact=None, cands=[])
+        identity._neighbour_links([(dict(wid="w", elems=[base, rel], tradition="shia"), None, [base, rel], ["سعيد", "جده"])], {"w": "shia"}, dict(approved={}, rejected=set()))
+    finally:
+        identity._father_by_name = old
+    assert rel["sugg"]["id"] == "noor:3" and rel["sugg"]["rule"] == "grandfather_by_name" and not rel.get("auto")
