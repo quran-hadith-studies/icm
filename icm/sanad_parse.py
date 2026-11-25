@@ -28,6 +28,7 @@ RELATIVES = {norm(x) for x in _DATA["relatives"]}
 ANON = [norm(x) for x in _DATA["anonymous"]]
 BOOK_TITLES = {norm(x) for x in _DATA["book_titles"]}
 ANON_GROUP = {norm(x) for x in _DATA["anon_group"]}
+ORDINALS = {norm(x) for x in _DATA["ordinals"]}
 ANON_FIRST = {norm(x) for x in ("غيره", "غيرهم", "غيرهما")}         # «غيرهم كلهم»: the others, whatever follows
 ANON_EXTRA = {norm(x) for x in _DATA.get("anon_extra", [])}
 GAPS = [norm(x) for x in _DATA["gap_markers"]]
@@ -60,6 +61,8 @@ def _strip_honorific(toks: List[str]):
     Returns (name tokens, kind) with kind in {None, 'imam', 'prophet', 'blessing'}: «عليه السلام»
     follows Imams (and prophets), «صلى الله عليه وآله» the Prophet, «رضي الله عنه» anyone."""
     for i, t in enumerate(toks):
+        if t in ("علیه", "علیها") and i and toks[i - 1] in ("ابن", "بن") and len(toks) == i + 1:
+            continue                                       # «ابن علية» (Ismail ibn 'Ulayya) is a name, not «ابن» + «عليه [السلام]»
         if t in HONORIFIC and (i > 0 or len(toks) > 1):
             if t in PROPHET_HON:
                 return toks[:i], "prophet"
@@ -201,7 +204,7 @@ def is_anon(name: str) -> bool:
     """True for an unnamed narrator: «رجل», «عدة من أصحابنا», «من ذكره», ..."""
     toks = norm(name).split()
     while toks and toks[0] in ("و", "ف", "عمن", "من"):
-        if toks[0] == "من" and len(toks) > 1 and toks[1] in ("ذکره", "حدثه", "رواه", "سمع"):
+        if toks[0] == "من" and len(toks) > 1 and toks[1] in ("ذکره", "حدثه", "رواه", "سمع", "اخبره", "انباه", "حدثهم", "اخبرهم"):
             return True
         toks = toks[1:] if toks[0] != "من" else toks
         if toks and toks[0] == "من":
@@ -220,7 +223,7 @@ def strip_nonname(name: str) -> dict:
     reasons: List[str] = []
     lam = False
     while toks and (toks[0] in _PROCLITIC or toks[0] in TRANSMIT or toks[0] in LEAD or toks[0] in ("و", "ف", "ثم")
-                    or (len(toks) > 1 and (toks[0].isdigit() or toks[0] in BOOK_TITLES))          # «الکافی 1 1 396 6 علی»
+                    or (len(toks) > 1 and (toks[0].isdigit() or toks[0] in BOOK_TITLES or toks[0] in ORDINALS))          # «الکافی 1 1 396 6 علی», «الرابع ابو نعیم»
                     or (len(toks) > 1 and len(toks[0]) <= 2 and toks[0] in NON_NAME)):          # (a siglum: «خ ونا موسی …»)
         lam = toks[0] in LEAD_LAM
         stripped.append(toks.pop(0))

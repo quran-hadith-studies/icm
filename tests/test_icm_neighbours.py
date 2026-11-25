@@ -483,3 +483,34 @@ def test_the_father_is_the_person_the_name_says():
         identity._label = old
     assert got is None or got.startswith("noor:")
     assert identity._father_by_name("wiki:1") is None
+
+
+def test_nominative_relatives_the_whole_name_of_ibn_ulayya_and_unnamed_words():
+    assert identity.relative_word("ابوه") == "ابیه" and identity.relative_word("أباه عليه السلام") == "ابیه"
+    assert sanad_parse.strip_nonname("ابن علیه")["core"] == "ابن علیه"
+    assert sanad_parse.parse("حدثنا ابن علية عن أيوب عن نافع")["elems"][0]["name"] in ("ابن علیه", "ابن علية")
+    assert sanad_parse.is_anon("من أخبره") and sanad_parse.is_anon_group("الثلاثة")
+    assert sanad_parse.strip_nonname("الرابع ابو نعيم الحافظ")["core"] == "ابو نعیم"
+
+
+def test_books_places_dates_and_wording_are_no_narrators():
+    for core, why in (("والتهذيب", "work"), ("في الكافي", "work"), ("الكافي عنه", "work"), ("مايتين", "date"), ("الرابع", "date"),
+                      ("بنیسابور", "place"), ("اجازه", "wording"), ("وحدثنی", "wording")):
+        assert identity.not_a_narrator(core) == why, core
+    for core in ("بكر بن وائل", "بغداد", "محمد بن مسلم"):
+        assert identity.not_a_narrator(core) is None, core
+
+
+def test_the_prophet_and_amir_al_muminin_in_a_place_and_cited_names():
+    p = _place("رسول الله")
+    _run_patterns([p], ["رسول الله"])
+    assert p["auto"]["id"] == "noor:2512" and p["auto"]["rule"] == "prophet"
+    a = _place("امير المومنين")
+    _run_patterns([_place("زراره"), a], ["زراره", "امير المومنين"])
+    assert a["auto"]["id"] == "noor:3902"
+    m = _place("مسلم")
+    _run_patterns([m], ["مسلم"], shia=False)
+    assert m["sugg"]["id"] == "kg:7457" and m["sugg"]["rule"] == "cited_name"
+    long = [_place(x) for x in ("زراره", "محمد بن مسلم", "حماد", "ابان", "مسلم")]
+    _run_patterns(long, ["زراره", "محمد بن مسلم", "حماد", "ابان", "مسلم"], shia=False)
+    assert not long[-1].get("sugg")                                           # in the middle of a long chain: a narrator named Muslim

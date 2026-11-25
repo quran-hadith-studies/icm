@@ -110,10 +110,15 @@ for _r, _ws in dict(father=("ابیه", "ابیها", "ابیهما", "ابی"),
     RELATION.update({w: _r for w in _ws})
 
 
+NOMINATIVE = {"ابوه": "ابیه", "ابوها": "ابیها", "ابوهما": "ابیهما", "اباه": "ابیه", "اخوه": "اخیه", "اخوها": "اخیها", "جدك": "جده"}
+
+
 def relative_word(name: str) -> Optional[str]:
-    """The relative word a name consists of («أبيه عليه السلام» -> «ابیه»), else None."""
+    """The relative word a name consists of («أبيه عليه السلام» -> «ابیه», «أبوه» -> «ابیه»), else None."""
     toks, _ = sanad_parse._strip_honorific(norm(name or "").split())
     s = " ".join(toks)
+    if s in NOMINATIVE:
+        return NOMINATIVE[s]
     return s if s in sanad_parse.RELATIVES and s != "عنه" else None
 
 
@@ -411,6 +416,30 @@ def chains_for(rec: dict) -> List[dict]:
 WORDING_START = {norm(x) for x in sanad_parse._DATA["wording_start"]}
 JUNK_SINGLE = {norm(x) for x in sanad_parse._DATA["junk_single"]}
 SIGLA = {norm(x) for x in sanad_parse._DATA["bihar_sigla"]}
+JUNK_PHRASES = {" ".join(norm(x).split()) for x in sanad_parse._DATA["junk_phrases"]}
+NUMBER_WORDS = {norm(x) for x in sanad_parse._DATA["number_words"]}
+ORDINAL_WORDS = sanad_parse.ORDINALS
+BOOKISH = set(sanad_parse.BOOK_TITLES) | {norm(x) for x in ("التهذیب", "الفقیه", "الکافی", "تفسیره", "کتابه", "الاستبصار", "الخصال", "الامالی", "العلل", "المحاسن", "التوحید", "الاحتجاج")}
+_PLACES: Optional[set] = None
+
+
+def _place_name(t: str) -> bool:
+    """A glued «ب» + city («بنيسابور», «بالبصرة»), the city as the KG writes residences and places of death."""
+    global _PLACES
+    if _PLACES is None:
+        _PLACES = set()
+        try:
+            for r in corpus.conn("kg").execute("select distinct iqama as p from rawis union select distinct death_place from rawis"):
+                for part in (r[0] or "").split("،"):
+                    w = names.written_key(part).split()
+                    if len(w) == 1 and len(w[0]) > 2:
+                        _PLACES.add(w[0])
+        except Exception:
+            pass
+    k = names.written_key(t)
+    if len(k) < 4 or k[0] != "ب":
+        return False
+    return any(c in _PLACES for c in (k[1:], "ال" + k[3:] if k.startswith("بال") else ""))
 
 
 def _work_key(s: str) -> str:
@@ -451,6 +480,17 @@ def not_a_narrator(core: str) -> Optional[str]:
         return None
     if any(t.isdigit() or "/" in t for t in toks):
         return "reference"                                    # «4231/350/3»: the place of a hadith in a book, no name
+    if " ".join(toks) in JUNK_PHRASES:
+        return "wording"
+    ts = [t[1:] if t[0] in "وف" and len(t) > 3 and t[1:] in BOOKISH else t for t in toks]
+    if toks[0] in ("في", "فی", "ب") and len(toks) > 1:
+        ts = ts[1:]
+    if ts and all(t in BOOKISH or t in ("عنه", "فی", "في", "من", "و", "ف") for t in ts) and any(t in BOOKISH for t in ts):
+        return "work"                                          # «والتهذيب», «في الكافي», «الكافي عنه»: the books a Bihar-style note cites
+    if all(t in NUMBER_WORDS or t in ORDINAL_WORDS or (t[0] in "وب" and t[1:] in NUMBER_WORDS) for t in toks):
+        return "date"                                          # «مائتين», «ثلاثمائة», «الرابع»
+    if len(toks) == 1 and _place_name(toks[0]):
+        return "place"                                         # «بنيسابور», «باصفهان»
     if len(toks) == 1 and (toks[0] in SIGLA or len(toks[0]) == 1):
         return "siglum"                                       # «ك، [إكمال الدين]»: the source Bihar cites
     if len(toks) == 1 and toks[0] in JUNK_SINGLE:
@@ -459,8 +499,9 @@ def not_a_narrator(core: str) -> Optional[str]:
         return "wording"
     if toks[0][0] in "وف" and len(toks[0]) > 3 and toks[0][1:] in WORDING_START:
         return "wording"
-    if _work_key(core) in work_titles():
-        return "work"
+    wk = _work_key(core)
+    if wk in work_titles() and not (len(wk.split()) == 1 and names.vocab().get(names.written_key(wk), 0) >= 20):
+        return "work"                                         # (a one-word title that is also a name, «کامل», is a name)
     return None
 
 
@@ -512,6 +553,8 @@ def _split_abd(toks: List[str]) -> List[str]:
     for t in toks:
         if len(t) > 6 and t.startswith("عبدال"):
             out += ["عبد", t[3:]]
+        elif t in ("امیرالمومنین", "اميرالمؤمنين", "امیرالمؤمنین"):
+            out += ["امیر", "المومنین"]
         else:
             out.append(t)
     return out
@@ -530,6 +573,11 @@ def clean_parts(name: str) -> List[str]:
             parts.append([t[1:]])
         else:
             parts[-1].append(t)
+    if v and parts and parts[0]:
+        t0 = parts[0][0]
+        rest = names.written_key(t0[1:]) if len(t0) > 3 and t0[0] == "ل" else ""
+        if rest and v.get(names.written_key(t0), 0) * 20 < v.get(rest, 0) and v.get(rest, 0) >= 20:
+            parts[0][0] = t0[1:]                    # «لسعد بن عبد الله»: the lam of «for» is no part of the name (as a glued «و»)
     out = [" ".join(_split_abd(p)) for p in parts if p]
     return [p for p in out if not sanad_parse.not_a_name(p)] or out[:1]
 
@@ -996,6 +1044,9 @@ def _author_again(rows) -> int:
     return n
 
 
+CITED_NAMES = {names.written_key(k): v for k, v in sanad_parse._DATA["cited_names"].items()}
+PROPHET_TITLES = {names.written_key(x) for x in ("رسول الله", "النبي", "نبي الله", "الرسول", "النبي الأكرم", "رسول الله ص")}
+SUGG_FA["cited_name"] = "نامِ مؤلفی که در فهرست «روى مسلم والترمذي …» یا یادداشتِ منبع آمده؛ شخص از جدولِ نام‌های مشهور"
 IMAM_LINEAGE = {names.written_key(k): v for k, v in sanad_parse._DATA["imam_lineage"].items()}
 IMAM_KUNYA_END = {names.written_key(k): v for k, v in sanad_parse._DATA["imam_kunya_end"].items()}
 AUTO_RULE_FA.update(imam_lineage="امام با نام و نامِ پدرش («جعفر بن محمد») و پس از او «عن أبيه» یا پایانِ سند: در سندهای نور ۹۹٫۹٪ همان امام",
@@ -1094,6 +1145,18 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
             if e["kind"] == "relative" and shia and norm(e["name"]) in ("ابایه", "ابائه"):
                 e["auto"] = dict(id=f"noor:{_IMAMS['unspecified']['ravi_id']}", rule="forefathers", n=341, tot=343, src="table", prec=0.99)
                 n += 1                                         # «عن آبائه»: the Imams before him, Noor links 341 of 343 to the unspecified Imam
+                continue
+            if e["kind"] == "name" and k in PROPHET_TITLES:
+                e["auto"] = dict(id=f"noor:{PROPHET_ID}", rule="prophet", n=1, tot=1, src="table", prec=0.99)
+                n += 1                                         # «رسول الله» in a narrator's place is the Prophet
+                continue
+            if e["kind"] == "name" and shia and k in ("امير المومنين", "امير المؤمنين"):
+                e["auto"] = dict(id=f"noor:{_IMAMS['ali']['ravi_id']}", rule="imam_title", n=1, tot=1, src="table", prec=0.99)
+                n += 1
+                continue
+            if e["kind"] == "name" and k in CITED_NAMES and not e.get("sugg") and (
+                    len(live) <= 4 or norm(e.get("term") or "").split()[:1] in (["و"], ["رواه"], ["روی"], ["اخرجه"])):
+                e["sugg"] = dict(id=CITED_NAMES[k], rule="cited_name", src="table", prec=0.85)
                 continue
             if e["kind"] == "name" and shia and (i == last or (nxt is not None and nxt["kind"] == "relative")):
                 pid = IMAM_LINEAGE.get(k)
@@ -2013,7 +2076,8 @@ def build(wits: Sequence[dict], version=None, renames: Optional[dict] = None, ch
     _split_parallel(chains)
     for ch in chains:                                  # «أبيه عليه السلام» in Noor's slots, «حدثني أبي» ...
         for e in ch["elems"]:
-            if not e["exact"] and e["kind"] == "name" and sanad_parse.is_anon_group(e["name"]):
+            if not e["exact"] and e["kind"] == "name" and (sanad_parse.is_anon_group(e["name"]) or any(
+                    sanad_parse.is_anon_group(p) or sanad_parse.is_anon(p) for p in clean_parts(e["name"])[:1])):
                 e["kind"] = "anon"                                 # «العدة» (the Kafi's abbreviation): an unnamed group
             if not e["exact"] and e["kind"] == "name" and relative_word(e["name"]):
                 e["kind"], e["name"] = "relative", relative_word(e["name"])
