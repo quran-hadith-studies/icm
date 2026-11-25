@@ -41,6 +41,9 @@ LEAD = {norm(x) for x in _DATA.get("lead_words", [])}                  # «قل�
 LEAD_LAM = {norm(x) for x in _DATA.get("lead_lam", [])}                # «قلت لابی عبد الله»: the «ل» is the preposition
 CUT_AFTER = {norm(x) for x in _DATA.get("cut_after", [])}              # «… انه», «… ببغداد»: the name ends before them
 JUNK_ALONE = {norm(x) for x in _DATA.get("junk_alone", [])}            # not a name when it is all there is («الله», «الفقیه والتهذیب»)
+READ_ON = {norm(x) for x in ("قرانا", "قرا", "قرات", "وقرانا", "وقرات", "فقرات")}   # «قرانا علی X»: the «علی» goes with the verb
+REL_LEAD = {t for t in RELATIVES if " " not in t} - {norm("ابی"), norm("عنه")}             # «ابیه حذیفه بن الیمان»: the relative is named
+IMAM_LAQAB = {t for t in IMAM_KUNYA if " " not in t and t.startswith("ال")}
 _PROCLITIC = {p + t for p in ("و", "ف") for t in TRANSMIT}
 # «قرأت على X», «سمعت من X», «كتب إلي X»: the preposition belongs to the transmission phrase, not to the name
 PREP = {norm(k): {norm(x) for x in v} for k, v in _DATA.get("transmit_prep", {}).items()}
@@ -229,6 +232,16 @@ def strip_nonname(name: str) -> dict:
         lam = toks[0] in LEAD_LAM
         stripped.append(toks.pop(0))
         reasons.append("connective")
+    if toks and toks[0] == norm("عنه") and len(toks) > 2:
+        stripped.append(toks.pop(0))                                   # «عنه سفیان الثوری»: from him, then the name
+        reasons.append("connective")
+    if len(toks) > 2 and toks[0] in READ_ON and toks[1] == norm("علی"):
+        stripped += toks[:2]
+        reasons.append("connective")
+        toks = toks[2:]
+    if toks and toks[0] in REL_LEAD and toks[1:2] and toks[1][0] != "و" and (len(toks) > 2 or toks[1] in IMAM_LAQAB):   # (not «ابیه ومحمد بن یحیی»: two narrators)
+        stripped.append(toks.pop(0))                                   # «ابیه حذیفه بن الیمان», «جده انس بن مالک», «ابیه الرضا»: the one named
+        reasons.append("relative")
     if stripped and stripped[-1] in ORDINALS and toks and toks[0] == "عشر":
         stripped.append(toks.pop(0))                                   # «الثامن عشر ابن بابویه»
     if toks and _starts_with(toks, GAPS_STRIP) and "الی" in toks[:6] and toks.index("الی") + 1 < len(toks):
@@ -269,7 +282,7 @@ def strip_nonname(name: str) -> dict:
             reasons.append("connective")
             toks = toks[:i]
             break
-    while toks and (toks[-1] in NON_NAME or toks[-1] in TRANSMIT or toks[-1] in ("و", "ف", "ثم")):
+    while toks and (toks[-1] in NON_NAME or toks[-1] in TRANSMIT or toks[-1] in ("و", "ف", "ثم") or (len(toks) > 1 and toks[-1] in ("بن", "ابن"))):
         stripped.insert(0, toks.pop())
         reasons.append("connective")
     return dict(core=" ".join(toks), stripped=stripped, reasons=sorted(set(reasons)))

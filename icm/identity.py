@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sqlite3
 from collections import Counter, defaultdict
@@ -525,7 +526,8 @@ def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
                 _collector(e, trad)
             else:
                 core = _clean(e)
-                why = not_a_narrator(core or e["name"]) or ("reference" if not core and re.search(r"\d", e["name"]) else None)
+                why = not_a_narrator(core or e["name"]) or ("reference" if not core and re.search(r"\d", e["name"]) else None) \
+                    or ("wording" if not core else None)                     # (nothing but isnad words was left: «وانا اسمع», «عنه باسناده»)
                 if why:
                     e["cands"] = []
                     e["frag"] = why                       # a sentence of commentary or a quoted work, no narrator
@@ -561,6 +563,10 @@ def _split_abd(toks: List[str]) -> List[str]:
     return out
 
 
+_AN = norm("ان")
+_MID_TRANSMIT = (sanad_parse.TRANSMIT | sanad_parse._PROCLITIC | {norm(x) for x in ("حدثناه", "اخبرناه", "فحدثناه", "وحدثناه", "واخبرناه", "حدثتنا", "ثني", "انشدنا", "قثنا", "ارنا", "فاخبرنا")}) - {norm("عن")}
+
+
 def clean_parts(name: str) -> List[str]:
     """The names a reading holds, cleaned of the isnad words glued to it («قلت لابی عبد الله», «نبا عمرو بن خالد», «… انه»): split at
     a «و» (also glued to the next name, «وزکریا», when the word is no name but what follows it is one). [] when nothing is left."""
@@ -568,8 +574,14 @@ def clean_parts(name: str) -> List[str]:
     v = names.vocab()
     parts: List[List[str]] = [[]]
     for t in core.split():
-        if t == "و":
+        if t == "و" or (parts[-1] and (t == _AN or t in _MID_TRANSMIT)):                  # «عروة بن الزبير ان عايشه», «مالك واخبرنا أحمد بن محمد»: two narrators
             parts.append([])
+            if t != "و":
+                parts[-1].append("")                                   # (marks the part as one that follows a word of the isnad: cleaned below)
+        elif t == _AN:
+            continue
+        elif t in _MID_TRANSMIT and not parts[-1]:
+            continue
         elif v and t[0] == "و" and len(t) > 3 and parts[-1] and _glued_conj(v, t):
             parts.append([t[1:]])
         else:
@@ -579,6 +591,13 @@ def clean_parts(name: str) -> List[str]:
         rest = names.written_key(t0[1:]) if len(t0) > 3 and t0[0] == "ل" else ""
         if rest and v.get(names.written_key(t0), 0) * 20 < v.get(rest, 0) and v.get(rest, 0) >= 20:
             parts[0][0] = t0[1:]                    # «لسعد بن عبد الله»: the lam of «for» is no part of the name (as a glued «و»)
+    for j, p in enumerate(parts):
+        if p and p[0] == "":
+            p.pop(0)
+            if j:
+                rest = sanad_parse.strip_nonname(" ".join(p))["core"].split()
+                p[:] = [] if all(x in sanad_parse.RELATIVES or x in NOMINATIVE or x in sanad_parse.NON_NAME for x in rest) else rest
+    parts = [p for p in parts if p]
     for p in parts:
         while len(p) > 2 and _place_name(p[-1]):
             p.pop()                                                # «… المفيد بجرجرايا»: where he was is no part of the name
@@ -926,7 +945,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
             if i and not e.get("exact") and e["kind"] == "name":
                 e["exact"], e["by"] = i, "wiki"
                 e["cands"] = [dict(id=i, label=_label(i), score=9.0, cov=1.0, exact=True, tier="exact", reason="تأییدشده در ویکی راویان")]
-    n_auto = _author_again(rows) + _school_imams(rows)
+    n_auto = _author_again(rows) + _school_imams(rows) + _manual_names(rows)
     fam = _family_index([(pl, ks) for _, _, pl, ks in rows])
     gs = {db: (names._getter(db), names.cfg(db)) for db in ("noor", "kg")} if names.available() else {}
     todo = lambda e: not e.get("exact") and e["kind"] == "name" and not e.get("auto")
@@ -997,6 +1016,23 @@ IMAM_TITLES = {norm(f"{t} {a}"): f"noor:{v['ravi_id']}" for k, v in _IMAMS.items
                if v.get("ravi_id") and k not in ("prophet", "fatima", "unspecified", "lam_yarwi")
                for a0 in v.get("noor_aliases", []) if " " not in a0.strip() for a in {a0, bare(a0)} for t in ("امام", "الامام")}
 AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از جدول پیشوایان (احمد، مالک، شافعی، بخاری، مسلم؛ امامان با لقبشان: «الإمام الصادق»)"
+
+
+MANUAL_NAMES = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(__file__), "data", "manual_names.json"), encoding="utf-8"))["names"].items()}
+AUTO_SRC_FA["manual"] = "این نام را فهرستِ نام‌های ناشناخته‌ی پایگاه‌ها که با دست بازبینی شد به این شخص می‌رساند"
+
+
+def _manual_names(rows) -> int:
+    """The written names a person put on a database person by hand (``data/manual_names.json``, from the list of the names the databases
+    do not know): ``e["auto"]`` with rule ``manual``, as sure as the middle level (the user approves)."""
+    n = 0
+    for ch, _, places, ks in rows:
+        for e, k in zip(places, ks):
+            i = MANUAL_NAMES.get(k)
+            if i and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (not e.get("amb") or i in e["amb"]):
+                e["auto"] = dict(id=i, rule="manual", n=1, tot=1, src="manual", prec=0.97)
+                n += 1
+    return n
 
 
 def _school_imams(rows) -> int:

@@ -550,3 +550,35 @@ def test_a_relative_counted_from_a_suggestion_is_a_suggestion_and_the_grandfathe
     finally:
         identity._father_by_name = old
     assert rel["sugg"]["id"] == "noor:3" and rel["sugg"]["rule"] == "grandfather_by_name" and not rel.get("auto")
+
+
+def test_a_named_relative_a_hearing_phrase_and_a_second_narrator_are_cleaned_out_of_a_name():
+    core = lambda n: sanad_parse.strip_nonname(n)["core"]
+    assert core("ابیه حذیفه بن الیمان") == "حذیفه بن الیمان"                      # the relative is named: the name is the person
+    assert core("ابیه الرضا") == "الرضا" and core("ابیه") == "ابیه"
+    assert core("ابی عبد الله") == "ابی عبد الله"                                 # «ابی» is also the first word of a kunya
+    assert core("قرانا علی الحسین بن هارون الضبی") == "الحسین بن هارون الضبی"
+    assert core("عنه سفیان الثوری") == "سفیان الثوری" and core("عنه") == ""
+    assert core("اخیه زید بن") == "زید"                                         # (a «بن» left hanging is cut)
+    assert identity.clean_parts("عروه بن الزبیر ان عایشه") == ["عروه بن الزبیر", "عایشه"]
+    assert identity.clean_parts("هشام بن عروه ان اباه") == ["هشام بن عروه"]
+    assert identity.clean_parts("مالک واخبرنا احمد بن محمد") == ["مالک", "احمد بن محمد"]
+    assert identity.clean_parts("حدثناه سلیمان بن احمد") == ["سلیمان بن احمد"]
+
+
+def test_a_sentence_that_starts_with_a_verb_is_wording_but_a_name_is_not():
+    for t in ("کان علی بن الحسین", "دخل الحکم بن عتیبه", "وفی روایه حماد", "مات رجل من اصحابنا", "مسند احمد بن حنبل", "ن ه"):
+        assert identity.not_a_narrator(t) == "wording", t
+    for t in ("ذا النون المصری", "النظر بن سویند", "لقمان بن عامر", "شیخ القضاه اسماعیل بن احمد"):
+        assert identity.not_a_narrator(t) is None, t
+    e = dict(i=1, name="وانا اسمع", raw="وانا اسمع", kind="name", exact=None, imam_hint=False, cands=[], term=None)
+    identity.attach_candidates([dict(wid="w", source="text", elems=[e])], {"w": "shia"})
+    assert e["frag"] == "wording"                                               # (nothing but isnad words is left of it)
+
+
+def test_a_name_put_on_a_person_by_hand_is_an_automatic_link_that_waits_for_approval():
+    a, b, c = _place("ثقه الاسلام"), _place("ثقه الاسلام"), _place("ثقه الاسلام", "relative")
+    b["exact"] = "noor:1"
+    n = identity._manual_names([(dict(wid="w", elems=[a, b, c]), None, [a, b, c], ["ثقه الاسلام"] * 3)])
+    assert n == 1 and a["auto"]["id"] == "noor:5717" and a["auto"]["rule"] == "manual" and a["auto"]["src"] == "manual"
+    assert not b.get("auto") and not c.get("auto")
