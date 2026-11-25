@@ -30,6 +30,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from narrators.common import STOP, bare, name_tokens
 from . import authors, config, corpus, hadithai, names, narrator_versions, neighbours, sanad_parse
+from .build import corpus_ctx
 from .text import norm, strip_tags, token_offsets, tokens
 
 _IMAMS = json.load(open(config.HERE + "/narrators/data/imam_reigns.json", encoding="utf-8"))["imams"]
@@ -1003,6 +1004,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _cited_sources(rows, trad)
     _book_names(rows)
     _joint(rows, trad)
+    _corpus_ctx(rows)
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
         for e in places:
@@ -1407,6 +1409,35 @@ def _book_names(rows) -> int:
             pid, sup = c.most_common(1)[0]
             if tot >= BOOK_NAME_NEED and sup / tot >= BOOK_NAME_SHARE:
                 e["sugg"] = dict(id=pid, rule="book_name", n=sup, tot=tot, src="book", prec=0.99)
+                n += 1
+    return n
+
+
+SUGG_FA["corpus_pn"] = "در کلِ پیکره، همین نام میان همین دو همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و دو کتاب (≥۹۵٪) همین شخص است"
+SUGG_FA["corpus_p"] = "در کلِ پیکره، همین نام پس از همین همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و دو کتاب (≥۹۵٪) همین شخص است"
+SUGG_FA["corpus_n"] = "در کلِ پیکره، همین نام پیش از همین همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و دو کتاب (≥۹۵٪) همین شخص است"
+
+
+def _corpus_ctx(rows) -> int:
+    """A written name beside settled neighbours that v02's own settled places (``icm/build/corpus_ctx.py``) read as one person every time
+    (at least 3 places in 2 books, 95%): that person, a suggestion (``corpus_pn`` / ``corpus_p`` / ``corpus_n``; measured leaving each book
+    out: 99.7% / 98.2% / 98.7%). The neighbour must be settled itself (exact or automatic), so no suggestion rests on another."""
+    if not corpus_ctx.available():
+        return 0
+    n = 0
+    for ch, rec, places, ks in rows:
+        live = [j for j, e in enumerate(places) if not e.get("frag")]
+        pos = {j: t for t, j in enumerate(live)}
+        for j in live:
+            e = places[j]
+            if e.get("exact") or e.get("auto") or e.get("sugg") or e["kind"] != "name" or e.get("amb") or not ks[j]:
+                continue
+            t = pos[j]
+            p = _vouch(places[live[t - 1]]) if t else "^"
+            nx = _vouch(places[live[t + 1]]) if t + 1 < len(live) else "$"
+            got = corpus_ctx.lookup(ks[j], p, nx)
+            if got:
+                e["sugg"] = dict(id=got["id"], rule=got["rule"], n=got["n"], tot=got["tot"], src="corpus", prec=got["prec"])
                 n += 1
     return n
 

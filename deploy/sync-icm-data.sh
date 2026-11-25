@@ -11,6 +11,7 @@
 #   python3 -m icm build roots (conda env dev3: camel-tools) then  build lex      (lex.sqlite: words, roots, sanad, books of both corpora)
 #   python3 -m icm build vec --model BAAI/bge-m3    (vec/: the semantic index; hours on a GPU; needs torch)
 #   python3 -m narwiki version build v1m   (narrators_versions/v1m.sqlite; the server may build its own, see README)
+#   python3 -m icm build corpus-ctx        (corpus_ctx.sqlite: a name beside the same settled neighbours over v02's table; needs the chain_narrator table; ship it BEFORE the code too)
 #   python3 -m icm build names             (names.sqlite: written names -> persons, the middle level of step «راویان»; ship it BEFORE the code, or every
 #                                           project recomputes identify twice)
 #   python3 -m narwiki names build         (name_patterns.sqlite: what the wiki's «نام‌ها در سندها» page reviews)
@@ -34,7 +35,7 @@ fi
 # the written-names model (identity.auto_links) and the wiki's review queue; names_wiki.sqlite is written ON the server by the wiki's «انتشار», never shipped
 # the book authors' table (python3 -m icm build authors): who a collector is; it is in the identify key, so ship it BEFORE the code too
 # twins.sqlite (python3 -m icm build twins, ~1 min): per hadith the same-text hadiths that carry ids (twin_fuzzy); in the identify key, so ship it BEFORE the code
-for f in authors.json twins.sqlite names.sqlite name_patterns.sqlite; do
+for f in authors.json twins.sqlite names.sqlite corpus_ctx.sqlite name_patterns.sqlite; do
   if [ -f "$SRC/$f" ]; then rsync "${FLAGS[@]}" "$f" "$HOST:$DEST/data/icm/"; else echo "==> no $SRC/$f (python3 -m icm build names / python3 -m narwiki names build): step «راویان» then finds no automatic links by written names"; fi
 done
 # the semantic index (python3 -m icm build vec): vectors, lists and the model's weights; not the chunk texts or raw vectors it is built from

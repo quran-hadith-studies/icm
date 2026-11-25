@@ -102,7 +102,8 @@ def key() -> str:
     """Goes into the identify stage's key: the stage is rebuilt when the file, or the wiki's published decisions, are."""
     m = meta()
     w = _wiki_sig()
-    return (str(m.get("built") or "") if m else "") + (f"|{w[0]}:{w[1]}" if w else "")
+    from .build import corpus_ctx
+    return (str(m.get("built") or "") if m else "") + (f"|{w[0]}:{w[1]}" if w else "") + (f"|c{corpus_ctx.key()}" if corpus_ctx.available() else "")
 
 
 def _wiki_sig() -> Optional[tuple]:

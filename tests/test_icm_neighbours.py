@@ -582,3 +582,24 @@ def test_a_name_put_on_a_person_by_hand_is_an_automatic_link_that_waits_for_appr
     n = identity._manual_names([(dict(wid="w", elems=[a, b, c]), None, [a, b, c], ["ثقه الاسلام"] * 3)])
     assert n == 1 and a["auto"]["id"] == "noor:5717" and a["auto"]["rule"] == "manual" and a["auto"]["src"] == "manual"
     assert not b.get("auto") and not c.get("auto")
+
+
+def test_a_name_beside_settled_neighbours_that_the_corpus_reads_as_one_person_is_suggested():
+    old = (identity.corpus_ctx.available, identity.corpus_ctx.lookup)
+    seen = []
+    identity.corpus_ctx.available = lambda: True
+
+    def look(k, p, n):
+        seen.append((k, p, n))
+        return dict(id="noor:7", rule="corpus_pn", n=5, tot=5, prec=0.997) if (k, p, n) == ("سفيان", "noor:1", "noor:2") else None
+    identity.corpus_ctx.lookup = look
+    try:
+        a, mid, b = _place("محمد"), _place("سفیان"), _place("زراره")
+        a["exact"], b["auto"] = "noor:1", dict(id="noor:2", rule="ctx3")
+        c = _place("وقال")
+        c["frag"] = "wording"
+        n = identity._corpus_ctx([(dict(wid="w", elems=[a, c, mid, b]), None, [a, c, mid, b], ["محمد", "وقال", "سفيان", "زراره"])])
+    finally:
+        identity.corpus_ctx.available, identity.corpus_ctx.lookup = old
+    assert n == 1 and mid["sugg"]["id"] == "noor:7" and mid["sugg"]["rule"] == "corpus_pn" and not mid.get("auto")
+    assert ("سفيان", "noor:1", "noor:2") in seen                                # (the frag between them is skipped)
