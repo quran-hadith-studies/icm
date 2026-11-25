@@ -409,6 +409,8 @@ def chains_for(rec: dict) -> List[dict]:
 # candidates and context
 # ---------------------------------------------------------------------------
 WORDING_START = {norm(x) for x in sanad_parse._DATA["wording_start"]}
+JUNK_SINGLE = {norm(x) for x in sanad_parse._DATA["junk_single"]}
+SIGLA = {norm(x) for x in sanad_parse._DATA["bihar_sigla"]}
 
 
 def _work_key(s: str) -> str:
@@ -447,6 +449,12 @@ def not_a_narrator(core: str) -> Optional[str]:
         toks = toks[1:]
     if not toks:
         return None
+    if any(t.isdigit() or "/" in t for t in toks):
+        return "reference"                                    # «4231/350/3»: the place of a hadith in a book, no name
+    if len(toks) == 1 and toks[0] in SIGLA:
+        return "siglum"                                       # «ك، [إكمال الدين]»: the source Bihar cites
+    if len(toks) == 1 and toks[0] in JUNK_SINGLE:
+        return "wording"
     if toks[0] in WORDING_START and not (toks[0] == "قد" and len(toks) > 3):
         return "wording"
     if toks[0][0] in "وف" and len(toks[0]) > 3 and toks[0][1:] in WORDING_START:
@@ -475,7 +483,7 @@ def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
                 _collector(e, trad)
             else:
                 core = _clean(e)
-                why = not_a_narrator(core or e["name"])
+                why = not_a_narrator(core or e["name"]) or ("reference" if not core and re.search(r"\d", e["name"]) else None)
                 if why:
                     e["cands"] = []
                     e["frag"] = why                       # a sentence of commentary or a quoted work, no narrator
@@ -920,6 +928,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                 if got and (not e.get("amb") or got["id"] in e["amb"]):
                     e["auto"] = got
                     n_auto += 1
+    n_auto += _pattern_rules(rows, trad)                       # the recurrent shapes the names left open
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
         for e in places:
@@ -983,6 +992,145 @@ def _author_again(rows) -> int:
         if all(w in it for w in need):                           # need is a subsequence of have
             places[0]["auto"] = dict(id=col["exact"], rule="author_again", n=1, tot=1, src="author", prec=0.99)
             n += 1
+    return n
+
+
+IMAM_LINEAGE = {names.written_key(k): v for k, v in sanad_parse._DATA["imam_lineage"].items()}
+IMAM_KUNYA_END = {names.written_key(k): v for k, v in sanad_parse._DATA["imam_kunya_end"].items()}
+AUTO_RULE_FA.update(imam_lineage="امام با نام و نامِ پدرش («جعفر بن محمد») و پس از او «عن أبيه» یا پایانِ سند: در سندهای نور ۹۹٫۹٪ همان امام",
+                    imam_kunya_end="کنیه‌ی امام در پایانِ سندِ شیعه: همان امام (نور: أبو عبد الله ۹۹٫۸٪، أبو محمد ۹۹٪، أبو إبراهیم ۱۰۰٪)",
+                    imam_title="امام با لقب و لقبِ «الإمام» / «امام»")
+AUTO_SRC_FA["pattern"] = "قاعده‌ی الگوی سند (امام با نام و نامِ پدر، کنیه‌ی امام در پایان سند، نویسنده در سندِ خودش، «أبي» پس از نویسنده)"
+SUGG_FA.update(
+    one_of_two="«أحدهما (ع)» در سندهای شیعه یکی از دو امامِ نامبرده‌شده است (باقر یا صادق)؛ پیشنهاد: «معصوم نامشخص»",
+    imam_kunya_end="کنیه‌ی «أبو جعفر» در پایان سندِ شیعه در سندهای پیوندخورده‌ی نور ۹۷٪ باقر است",
+    author_self="نویسنده در سندِ خودش با کنیه‌اش آمده («حدثنا أبو بكر» در مصنف ابن أبي شيبة)",
+    author_father="«أبي» در آغاز سندِ نویسنده پدرِ خودِ اوست، به شمارش پایگاه‌ها",
+    cited_author="نامِ نویسنده‌ای که کتابش در پایگاه هست و جز او کسی با این نام نیست، در آغاز سند")
+_CITED: Optional[dict] = None
+
+
+def _cited_index() -> dict:
+    """{token: {person id}} over the authors table (``authors.json``): authors with exactly one database person and no doubt."""
+    global _CITED
+    if _CITED is None:
+        out: Dict[str, set] = defaultdict(set)
+        try:
+            for a in json.load(open(authors.AUTHORS_JSON, encoding="utf-8"))["authors"].values():
+                if len(a.get("ids") or []) == 1 and not a.get("ambiguous"):
+                    for t in set(authors.toks(a["author"])):
+                        out[t].add(a["ids"][0])
+        except OSError:
+            pass
+        _CITED = out
+    return _CITED
+
+
+def _written_for(pid: str, k: str, need: int = 10) -> bool:
+    """The databases' isnads write the name ``k`` for this person in at least ``need`` hadiths."""
+    db, _, raw = pid.partition(":")
+    return any(str(p) == raw and n >= need for p, n in names.persons_written(db, k, 12)) if db in ("noor", "kg") else False
+
+
+_TITLES: Optional[list] = None
+_SRC_CACHE: Dict[str, Optional[str]] = {}
+
+
+def _title_tokens(s: str) -> frozenset:
+    return frozenset(t[1:] if t.startswith("ا") and len(t) > 4 else t for t in (bare(x) for x in names.written_key(re.sub(r"\([^)]*\)", " ", s)).split()))
+
+
+def _source_author(rec: Optional[dict]) -> Optional[str]:
+    """The person who wrote the source a Bihar-style citation names («60 - ك، [إكمال الدين]، أبي عن سعد …»): the bracketed title against the
+    books of ``books_meta.json``, then the authors table; None unless all the books that fit the title have one author, who is known."""
+    global _TITLES
+    m = re.match(r"^\s*[^\[]{0,40}\[\s*([^\]]{3,60}?)\s*\]", (rec or {}).get("sanad") or "")
+    if not m:
+        return None
+    t = m.group(1)
+    if t not in _SRC_CACHE:
+        if _TITLES is None:
+            _TITLES = []
+            try:
+                for b in json.load(open(config.BOOKS_META, encoding="utf-8")).values():
+                    if b.get("author") and b.get("title"):
+                        _TITLES.append((_title_tokens(b["title"]), b["author"], b.get("death")))
+            except OSError:
+                pass
+        want = _title_tokens(t)
+        ids = set()
+        for toks, au, dth in _TITLES:
+            if want and want <= toks:
+                got = authors.lookup(au, dth) if dth else None
+                ids.add((got["ids"][0] if got and len(got.get("ids") or []) == 1 else None))
+        _SRC_CACHE[t] = next(iter(ids)) if len(ids) == 1 else None
+    return _SRC_CACHE[t]
+
+
+def _pattern_rules(rows, trad: Dict[str, str]) -> int:
+    """Rules for the recurrent shapes of the places the names left open (``src="pattern"`` or ``"table"``):
+
+    ``imam_lineage``     «جعفر بن محمد» / «علي بن الحسين» / … when the next place is a relative («عن أبيه») or he ends the chain
+    ``imam_kunya_end``   «أبو عبد الله» / «أبو إبراهيم» / «أبو محمد» as the last narrator of a Shia chain is that Imam; «أبو جعفر» a suggestion
+    ``one_of_two``       «أحدهما (ع)» in a Shia chain: the unspecified Imam (suggestion)
+    ``author_self``      a short name at the head of the author's own isnad that the databases write for the author («حدثنا أبو بكر» in Ibn Abi
+                         Shayba's Musannaf: his kunya, in 1218 hadiths): the collector himself (suggestion)
+    ``author_father``    «أبي» at the head of the author's isnad: his father by the databases' pairs (suggestion)
+    ``cited_author``     the first place is the name of an author the authors table knows by one person (suggestion)"""
+    n = 0
+    cited = None
+    for ch, rec, places, ks in rows:
+        shia = (trad.get(ch["wid"]) or ch.get("tradition") or "shia") != "sunni"
+        live = [j for j, e in enumerate(places) if e["kind"] in ("name", "relative") and not e.get("frag")]
+        last = live[-1] if live else -1
+        col = next((e for e in ch["elems"] if e.get("role") == "collector" and e.get("exact")), None)
+        src = None if col is not None else _source_author(rec)                 # a citation's source stands in for the collector
+        for i, e in enumerate(places):
+            if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] not in ("name", "relative"):
+                continue
+            k = ks[i]
+            nxt = places[i + 1] if i + 1 < len(places) else None
+            if e["kind"] == "name" and shia and (i == last or (nxt is not None and nxt["kind"] == "relative")):
+                pid = IMAM_LINEAGE.get(k)
+                if pid:
+                    e["auto"] = dict(id=pid, rule="imam_lineage", n=1, tot=1, src="table", prec=0.99)
+                    n += 1
+                    continue
+            if e["kind"] == "name" and shia and i == last and k in IMAM_KUNYA_END:
+                pid, how = IMAM_KUNYA_END[k]
+                if how == "auto":
+                    e["auto"] = dict(id=pid, rule="imam_kunya_end", n=1, tot=1, src="table", prec=0.99)
+                    n += 1
+                elif not e.get("sugg"):
+                    e["sugg"] = dict(id=pid, rule="imam_kunya_end", src="table", prec=0.97)
+                continue
+            if e["kind"] == "name" and shia and k == "احدهما" and not e.get("sugg"):
+                e["sugg"] = dict(id=f"noor:{_IMAMS['unspecified']['ravi_id']}", rule="one_of_two", src="table", prec=0.9)
+                continue
+            if i == 0 and col is None and src and e["kind"] == "relative" and RELATION.get(e["name"]) == "father" and not e.get("sugg"):
+                link, hint = neighbours.father_rule(src)
+                got = link or hint
+                if got:
+                    e["sugg"] = dict(id=got["id"], rule="author_father", src="author", prec=got.get("prec"))
+                continue
+            if i == 0 and col is not None and not e.get("sugg"):
+                if e["kind"] == "name" and len(k.split()) <= 2 and _written_for(col["exact"], k):
+                    e["sugg"] = dict(id=col["exact"], rule="author_self", src="author", prec=0.9)
+                    continue
+                if e["kind"] == "relative" and RELATION.get(e["name"]) == "father":
+                    link, hint = neighbours.father_rule(col["exact"])
+                    got = link or hint
+                    if got:
+                        e["sugg"] = dict(id=got["id"], rule="author_father", src="author", prec=got.get("prec"))
+                    continue
+            if i == 0 and e["kind"] == "name" and nxt is not None and not e.get("sugg"):
+                parts = clean_parts(e["name"])
+                toks = [t for t in (authors.toks(parts[0]) if parts else ()) if t]
+                if toks and (len(toks) > 2 or (len(toks) == 1 and len(toks[0]) > 4 and toks[0].endswith(("ي", "ی")))):      # «اسحاق بن ابراهيم» is anybody
+                    cited = cited or _cited_index()
+                    ids = set.intersection(*(cited.get(t, set()) for t in toks))
+                    if len(ids) == 1:
+                        e["sugg"] = dict(id=next(iter(ids)), rule="cited_author", src="authors", prec=0.9)
     return n
 
 

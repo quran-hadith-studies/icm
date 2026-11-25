@@ -393,3 +393,52 @@ def test_a_sentence_or_a_quoted_work_in_the_place_of_a_narrator_is_no_narrator()
         assert identity.not_a_narrator(core) == "work", core
     for core in ("محمد بن مسلم", "جابر بن عبد الله", "سفیان"):
         assert identity.not_a_narrator(core) is None, core
+
+
+def _place(name, kind="name", **kw):
+    return dict(i=1, name=name, kind=kind, exact=None, cands=[], **kw)
+
+
+def _run_patterns(places, ks, shia=True, collector=None):
+    elems = ([dict(i=0, name="c", kind="collector", role="collector", exact=collector)] if collector else []) + places
+    ch = dict(wid="w", elems=elems, tradition="shia" if shia else "sunni")
+    return identity._pattern_rules([(ch, None, places, ks)], {"w": "shia" if shia else "sunni"})
+
+
+def test_an_imam_with_his_fathers_name_before_a_relative_or_at_the_chain_end_is_that_imam():
+    a, rel = _place("جعفر بن محمد"), _place("ابیه", "relative")
+    _run_patterns([a, rel], ["جعفر بن محمد", "ابیه"])
+    assert a["auto"]["id"] == "noor:2107" and a["auto"]["rule"] == "imam_lineage"
+    mid, other = _place("جعفر بن محمد"), _place("زراره")
+    _run_patterns([mid, other], ["جعفر بن محمد", "زراره"])
+    assert not mid.get("auto")                                                 # in the middle, before a name: anybody
+    end = _place("علی بن الحسین")
+    _run_patterns([other, end], ["زراره", "علي بن الحسين"])
+    assert end["auto"]["id"] == "noor:4013"
+    s = _place("جعفر بن محمد")
+    _run_patterns([s], ["جعفر بن محمد"], shia=False)
+    assert not s.get("auto")
+
+
+def test_the_imams_kunya_ends_a_shia_chain_and_abu_jafar_is_only_a_suggestion():
+    x, y = _place("ابو عبد الله"), _place("ابو جعفر")
+    _run_patterns([_place("زراره"), x], ["زراره", "ابو عبد الله"])
+    assert x["auto"]["id"] == "noor:2107" and x["auto"]["rule"] == "imam_kunya_end"
+    _run_patterns([_place("زراره"), y], ["زراره", "ابو جعفر"])
+    assert not y.get("auto") and y["sugg"]["id"] == "noor:5485"
+    z = _place("ابو عبد الله")
+    _run_patterns([z, _place("زراره")], ["ابو عبد الله", "زراره"])
+    assert not z.get("auto")                                                   # not the last narrator
+
+
+def test_one_of_the_two_is_the_unspecified_imam_as_a_suggestion():
+    a = _place("احدهما")
+    _run_patterns([a], ["احدهما"])
+    assert a["sugg"]["rule"] == "one_of_two" and not a.get("auto")
+
+
+def test_sigla_references_and_particles_are_no_narrators_and_the_others_are_unnamed():
+    for core, why in (("ك", "siglum"), ("اشی", "siglum"), ("4231/350/3", "reference"), ("وروی", "wording"), ("منه", "wording")):
+        assert identity.not_a_narrator(core) == why, core
+    assert identity.not_a_narrator("علی") is None and identity.not_a_narrator("الله") is None
+    assert sanad_parse.is_anon_group("غیرهم کلهم") and sanad_parse.is_anon_group("القمیان") and not sanad_parse.is_anon_group("غیلان")

@@ -28,6 +28,8 @@ RELATIVES = {norm(x) for x in _DATA["relatives"]}
 ANON = [norm(x) for x in _DATA["anonymous"]]
 BOOK_TITLES = {norm(x) for x in _DATA["book_titles"]}
 ANON_GROUP = {norm(x) for x in _DATA["anon_group"]}
+ANON_FIRST = {norm(x) for x in ("غيره", "غيرهم", "غيرهما")}         # «غيرهم كلهم»: the others, whatever follows
+ANON_EXTRA = {norm(x) for x in _DATA.get("anon_extra", [])}
 GAPS = [norm(x) for x in _DATA["gap_markers"]]
 GAPS_STRIP = GAPS + ["و" + g for g in GAPS]             # «وبهذا الاسناد», «وباسناده»: the same markers after a «و» (only strip_nonname reads them: parse() stays as it was)
 PROPHET = [norm(x) for x in _DATA["prophet"]]
@@ -191,7 +193,8 @@ def _split_conj(toks: List[str]) -> List[List[str]]:
 
 def is_anon_group(name: str) -> bool:
     """«العدة» alone: the Kafi's abbreviation of «عدة من أصحابنا». (parse() does not know it: places keep their numbers.)"""
-    return " ".join(norm(name).split()) in ANON_GROUP
+    toks = norm(name).split()
+    return " ".join(toks) in ANON_GROUP or (bool(toks) and (toks[0] in ANON_FIRST or toks[0] in ANON_EXTRA))
 
 
 def is_anon(name: str) -> bool:
