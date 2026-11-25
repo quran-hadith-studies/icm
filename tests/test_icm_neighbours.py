@@ -621,3 +621,30 @@ def test_kulaynis_group_is_named_by_the_person_it_is_said_from():
     assert chain("noor:632", "noor:660").get("group") is None                    # said by somebody else: no rule
     assert chain(None, "noor:1").get("group") is None                            # not one of the three
     assert chain(None, "noor:2921")["group"]["members"][1][1] == "noor:35848"
+
+
+def test_a_name_put_on_a_person_for_some_books_only_holds_in_those_books():
+    old = identity.MANUAL_NAMES
+    identity.MANUAL_NAMES = {"القمي": dict(id="noor:3915", books=["b1"])}
+    try:
+        a, b = _place("القمی"), _place("القمی")
+        identity._manual_names([(dict(wid="w", elems=[a]), dict(book="b1"), [a], ["القمي"]), (dict(wid="x", elems=[b]), dict(book="b2"), [b], ["القمي"])])
+    finally:
+        identity.MANUAL_NAMES = old
+    assert a["auto"]["id"] == "noor:3915" and not b.get("auto")
+
+
+def test_a_name_marked_wording_by_hand_is_no_narrator_everywhere_or_in_its_books():
+    old = identity.MANUAL_WORDING
+    identity.MANUAL_WORDING = {"قط": True, "حسن": dict(books=["b1"])}
+    try:
+        def run(k, book):
+            e = _place(k)
+            e["cands"] = [dict(id="kg:1", label="x", score=1.0)]
+            identity._manual_names([(dict(wid="w", elems=[e]), dict(book=book), [e], [k])])
+            return e
+        assert run("قط", "any")["frag"] == "wording" and run("قط", "any")["cands"] == []
+        assert run("حسن", "b1")["frag"] == "wording"
+        assert not run("حسن", "b2").get("frag")                                   # (in Ibn Abi Shayba it may be a real person)
+    finally:
+        identity.MANUAL_WORDING = old

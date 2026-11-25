@@ -1021,7 +1021,9 @@ IMAM_TITLES = {norm(f"{t} {a}"): f"noor:{v['ravi_id']}" for k, v in _IMAMS.items
 AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از جدول پیشوایان (احمد، مالک، شافعی، بخاری، مسلم؛ امامان با لقبشان: «الإمام الصادق»)"
 
 
-MANUAL_NAMES = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(__file__), "data", "manual_names.json"), encoding="utf-8"))["names"].items()}
+_MANUAL = json.load(open(os.path.join(os.path.dirname(__file__), "data", "manual_names.json"), encoding="utf-8"))
+MANUAL_NAMES = dict(_MANUAL["names"])
+MANUAL_WORDING = dict(_MANUAL.get("wording") or {})                 # written name -> True | {"books": […]}: no narrator (a sentence, a citation, a section label)
 AUTO_SRC_FA["manual"] = "این نام را فهرستِ نام‌های ناشناخته‌ی پایگاه‌ها که با دست بازبینی شد به این شخص می‌رساند"
 
 
@@ -1029,9 +1031,16 @@ def _manual_names(rows) -> int:
     """The written names a person put on a database person by hand (``data/manual_names.json``, from the list of the names the databases
     do not know): ``e["auto"]`` with rule ``manual``, as sure as the middle level (the user approves)."""
     n = 0
-    for ch, _, places, ks in rows:
+    for ch, rec, places, ks in rows:
+        book = (rec or {}).get("book")
         for e, k in zip(places, ks):
+            w = MANUAL_WORDING.get(k)
+            if w and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (w is True or book in w["books"]):
+                e["frag"], e["cands"] = "wording", []
+                continue
             i = MANUAL_NAMES.get(k)
+            if isinstance(i, dict):                                    # {"id": …, "books": […]}: a name that means him in those books only
+                i = i["id"] if book in i["books"] else None
             if i and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (not e.get("amb") or i in e["amb"]):
                 e["auto"] = dict(id=i, rule="manual", n=1, tot=1, src="manual", prec=0.97)
                 n += 1
