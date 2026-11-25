@@ -508,9 +508,9 @@ def test_the_prophet_and_amir_al_muminin_in_a_place_and_cited_names():
     a = _place("امير المومنين")
     _run_patterns([_place("زراره"), a], ["زراره", "امير المومنين"])
     assert a["auto"]["id"] == "noor:3902"
-    m = _place("مسلم")
-    _run_patterns([m], ["مسلم"], shia=False)
-    assert m["sugg"]["id"] == "kg:7457" and m["sugg"]["rule"] == "cited_name"
-    long = [_place(x) for x in ("زراره", "محمد بن مسلم", "حماد", "ابان", "مسلم")]
-    _run_patterns(long, ["زراره", "محمد بن مسلم", "حماد", "ابان", "مسلم"], shia=False)
+    m = _place("الترمذی")
+    _run_patterns([m], ["الترمذي"], shia=False)
+    assert m["sugg"]["id"] == "kg:30371" and m["sugg"]["rule"] == "cited_name"
+    long = [_place(x) for x in ("زراره", "محمد بن مسلم", "حماد", "ابان", "الترمذي")]
+    _run_patterns(long, ["زراره", "محمد بن مسلم", "حماد", "ابان", "الترمذي"], shia=False)
     assert not long[-1].get("sugg")                                           # in the middle of a long chain: a narrator named Muslim
