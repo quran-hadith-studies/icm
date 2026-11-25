@@ -24,7 +24,7 @@ import json
 import math
 import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from narrators.common import STOP, bare, name_tokens
@@ -451,7 +451,7 @@ def not_a_narrator(core: str) -> Optional[str]:
         return None
     if any(t.isdigit() or "/" in t for t in toks):
         return "reference"                                    # «4231/350/3»: the place of a hadith in a book, no name
-    if len(toks) == 1 and toks[0] in SIGLA:
+    if len(toks) == 1 and (toks[0] in SIGLA or len(toks[0]) == 1):
         return "siglum"                                       # «ك، [إكمال الدين]»: the source Bihar cites
     if len(toks) == 1 and toks[0] in JUNK_SINGLE:
         return "wording"
@@ -929,6 +929,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                     e["auto"] = got
                     n_auto += 1
     n_auto += _pattern_rules(rows, trad)                       # the recurrent shapes the names left open
+    _book_names(rows)
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
         for e in places:
@@ -1090,6 +1091,10 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
                 continue
             k = ks[i]
             nxt = places[i + 1] if i + 1 < len(places) else None
+            if e["kind"] == "relative" and shia and norm(e["name"]) in ("ابایه", "ابائه"):
+                e["auto"] = dict(id=f"noor:{_IMAMS['unspecified']['ravi_id']}", rule="forefathers", n=341, tot=343, src="table", prec=0.99)
+                n += 1                                         # «عن آبائه»: the Imams before him, Noor links 341 of 343 to the unspecified Imam
+                continue
             if e["kind"] == "name" and shia and (i == last or (nxt is not None and nxt["kind"] == "relative")):
                 pid = IMAM_LINEAGE.get(k)
                 if pid:
@@ -1134,11 +1139,85 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
     return n
 
 
+BOOK_NAME_NEED, BOOK_NAME_SHARE = 10, 0.95
+SUGG_FA["book_name"] = "در همین کتاب این نام در دست‌کم ده جا تعیین‌شده و ۹۵٪ آن‌ها همین شخص است («حدثنا أبو بكر» در مصنف ابن أبي شيبة)"
+
+
+def _book_names(rows) -> int:
+    """A name that is one person in a book: in the places of one book that an id settled (exact or automatic) at least ten times the written
+    name is the same person in 95% of them (measured on v02: 99.6%), so the places of that name still open in the book get him as a
+    suggestion (``e["sugg"]`` rule ``book_name``)."""
+    seen: Dict[tuple, Counter] = {}
+    for ch, rec, places, ks in rows:
+        book = (rec or {}).get("book")
+        if not book:
+            continue
+        for e, k in zip(places, ks):
+            pid = e.get("exact") or (e["auto"]["id"] if e.get("auto") else None)
+            if pid and k and e["kind"] == "name":
+                seen.setdefault((book, k), Counter())[pid] += 1
+    n = 0
+    for ch, rec, places, ks in rows:
+        book = (rec or {}).get("book")
+        for e, k in zip(places, ks):
+            if e.get("exact") or e.get("auto") or e.get("sugg") or e.get("frag") or e["kind"] != "name" or e.get("amb"):
+                continue
+            c = seen.get((book, k))
+            if not c or len(k.split()) > 3:
+                continue
+            tot = sum(c.values())
+            pid, sup = c.most_common(1)[0]
+            if tot >= BOOK_NAME_NEED and sup / tot >= BOOK_NAME_SHARE:
+                e["sugg"] = dict(id=pid, rule="book_name", n=sup, tot=tot, src="book", prec=0.99)
+                n += 1
+    return n
+
+
 def _vouch(e: Optional[dict]) -> Optional[str]:
     """The person a neighbour place stands for, when it is settled enough to vouch for the place next to it."""
     if e is None:
         return None
     return e.get("exact") or (e["auto"]["id"] if e.get("auto") else None)
+
+
+SUGG_FA["father_by_name"] = "پدرِ راوی پیشین: نامِ او «X بن Y …» است و Y … نامِ یک شخصِ یگانه در پایگاه است (در سندهای نور ۹۷٪ درست)"
+
+
+_KG_NAMES: Optional[dict] = None
+
+
+def _kg_by_name() -> dict:
+    global _KG_NAMES
+    if _KG_NAMES is None:
+        _KG_NAMES = defaultdict(list)
+        for r in corpus.conn("kg").execute("select id, name from rawis where name is not null"):
+            _KG_NAMES[r["name"].strip()].append(r["id"])
+    return _KG_NAMES
+
+
+def _father_by_name(pid: str) -> Optional[str]:
+    """The father of a person as his own name says («احمد بن محمد بن عيسى …» is the son of «محمد بن عيسى …»): the one person of the database
+    whose name is the rest. KG names are whole nasabs, matched exactly; Noor's by the name matching with a clear lead (measured on Noor's linked
+    «عن أبيه» after a linked narrator: right 1427, wrong 39)."""
+    try:
+        if pid.startswith("kg:") and pid[3:].isdigit():
+            kg = corpus.conn("kg")
+            r = kg.execute("select name from rawis where id=?", (int(pid[3:]),)).fetchone()
+            parts = (r["name"] or "").split(" بن ", 1) if r else []
+            if len(parts) < 2 or len(parts[1].split()) < 2:
+                return None
+            ids = _kg_by_name().get(parts[1].strip(), [])
+            return f"kg:{ids[0]}" if len(ids) == 1 else None
+        if pid.startswith("noor:") and pid[5:].isdigit():
+            parts = _label(pid).split(" بن ", 1)
+            if len(parts) < 2:
+                return None
+            cs = noor_candidates(" بن ".join(parts[1].split(" بن ")[:3]), False, 3)
+            if cs and cs[0]["cov"] >= 0.95 and (len(cs) == 1 or cs[0]["score"] - cs[1]["score"] >= 0.2) and cs[0]["id"] != pid:
+                return cs[0]["id"]
+    except Exception:
+        return None
+    return None
 
 
 def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:
@@ -1183,6 +1262,10 @@ def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:
                         changed += 1
                     elif hint and not e.get("sugg"):
                         e["sugg"] = dict(hint, src="father")
+                    elif not e.get("sugg") and rel == "father":
+                        fid = _father_by_name(prev)
+                        if fid:
+                            e["sugg"] = dict(id=fid, rule="father_by_name", src="father", prec=0.97 if fid.startswith("noor:") else 0.9)
                     continue
                 if e["kind"] != "name" or not have:
                     continue

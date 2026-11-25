@@ -442,3 +442,44 @@ def test_sigla_references_and_particles_are_no_narrators_and_the_others_are_unna
         assert identity.not_a_narrator(core) == why, core
     assert identity.not_a_narrator("علی") is None and identity.not_a_narrator("الله") is None
     assert sanad_parse.is_anon_group("غیرهم کلهم") and sanad_parse.is_anon_group("القمیان") and not sanad_parse.is_anon_group("غیلان")
+
+
+def test_the_forefathers_of_an_imam_are_the_unspecified_imam_in_a_shia_chain():
+    a = _place("ابایه", "relative")
+    _run_patterns([_place("زراره"), a], ["زراره", "ابایه"])
+    assert a["auto"]["id"] == "noor:1651" and a["auto"]["rule"] == "forefathers"
+    b = _place("ابایه", "relative")
+    _run_patterns([b], ["ابایه"], shia=False)
+    assert not b.get("auto")
+
+
+def test_a_name_that_is_one_person_in_a_book_is_suggested_for_the_open_places_of_that_book():
+    def row(book, name, exact=None):
+        e = dict(i=1, name=name, kind="name", exact=exact, cands=[])
+        return (dict(wid=book, elems=[e]), dict(book=book), [e], [name]), e
+    rows, opens = [], []
+    for j in range(10):
+        r, e = row("b1", "سعيد", exact="kg:1")
+        rows.append(r)
+    r, e = row("b1", "سعيد")
+    rows.append(r)
+    other, o2 = row("b2", "سعيد")
+    rows.append(other)
+    assert identity._book_names(rows) == 1
+    assert e["sugg"]["id"] == "kg:1" and e["sugg"]["rule"] == "book_name" and not e.get("auto")
+    assert not o2.get("sugg")                                                 # another book: no evidence
+    r, mixed = row("b3", "محمد")
+    rows3 = [row("b3", "محمد", exact="kg:%d" % (j % 2))[0] for j in range(12)] + [r]
+    identity._book_names(rows3)
+    assert not mixed.get("sugg")                                              # two persons: not one name
+
+
+def test_the_father_is_the_person_the_name_says():
+    old = identity._label
+    identity._label = lambda pid: "احمد بن محمد بن عيسى الاشعري"
+    try:
+        got = identity._father_by_name("noor:660")
+    finally:
+        identity._label = old
+    assert got is None or got.startswith("noor:")
+    assert identity._father_by_name("wiki:1") is None

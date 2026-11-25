@@ -5,7 +5,7 @@ processes, resumable) and writes the table ``chain_narrator`` into v02's ``hadit
 (``hrow`` is the hadith's rowid, ``aid`` the chain, ``i`` the place's number in the chain as everywhere in ICM):
 
     tier   exact      a database id (Noor slot, KG tag, hadith.ai link, a book's author)
-           auto       the middle level: a rule found him (``rule``: family, twin, ctx3, prev, next, author_again, imam_title …)
+           auto       the middle level: a rule found him (``rule``: family, twin, ctx3, prev, next, author_again, imam_title, derived …)
            suggested  a suggestion, not a sure one: ``e["sugg"]`` (author_name, adj, …) or the name's best candidate when the name
                       matching is clear (``rule`` = ``default``, ``derived`` for «أبيه» read from the narrator before)
            none       nothing decided; ``cand`` / ``cand_tier`` hold the best candidate of the name matching, if any
@@ -60,7 +60,7 @@ def memoise() -> None:
                 return orig(*a, **kw)
             return copy.deepcopy(hit)
         setattr(mod, fn, w)
-    for m, f in ((identity, "kg_candidates"), (identity, "noor_candidates"), (names, "persons_written")):
+    for m, f in ((identity, "kg_candidates"), (identity, "noor_candidates"), (identity, "_father_by_name"), (names, "persons_written")):
         memo(m, f)
 
 
@@ -99,6 +99,8 @@ def rows_of(res: dict, hrow_of: dict) -> list:
                     c0 = next((c for c in top if c["id"] == cd["default"]), top[0])
                     tier, pid = "suggested", cd["default"]
                     rule, score = ("derived" if c0.get("derived") else "default"), c0.get("score")
+                    if c0.get("certain"):
+                        tier, rule = "auto", "derived"                   # a relative counted from an exact narrator (Imams' table, Noor's pairs)
                 else:
                     tier = "none"
                     if cands:
