@@ -408,6 +408,54 @@ def chains_for(rec: dict) -> List[dict]:
 # ---------------------------------------------------------------------------
 # candidates and context
 # ---------------------------------------------------------------------------
+WORDING_START = {norm(x) for x in sanad_parse._DATA["wording_start"]}
+
+
+def _work_key(s: str) -> str:
+    toks = names.written_key(s).split()
+    while toks and toks[0] in ("كتاب", "من"):
+        toks = toks[1:]
+    return " ".join(bare(t) for t in toks)
+
+
+_WORKS: Optional[set] = None
+
+
+def work_titles() -> set:
+    """The titles of the works a place may quote instead of a narrator («المحاسن», «فقه الرضا», «مجمع البيان»): the books of books_meta.json
+    (without the edition in brackets) and ``work_titles_extra`` of sanad_terms.json, as ``_work_key``."""
+    global _WORKS
+    if _WORKS is None:
+        out = {_work_key(x) for x in sanad_parse._DATA["work_titles_extra"]}
+        try:
+            for b in json.load(open(config.BOOKS_META, encoding="utf-8")).values():
+                t = re.sub(r"\([^)]*\)", " ", b.get("title") or "")
+                if len(t.split()) >= 1:
+                    out.add(_work_key(t))
+        except OSError:
+            pass
+        out.discard("")
+        _WORKS = out
+    return _WORKS
+
+
+def not_a_narrator(core: str) -> Optional[str]:
+    """Why a place that reads as ``core`` is no narrator but a sentence or a quoted work: ``wording`` (it begins with a verb or a word of
+    commentary: «دخلت على أبي عبد الله», «يدل على», «أخرج البخاري») or ``work`` (it is the title of a book). None for a name."""
+    toks = norm(core).split()
+    while toks and toks[0] in ("و", "ف"):
+        toks = toks[1:]
+    if not toks:
+        return None
+    if toks[0] in WORDING_START and not (toks[0] == "قد" and len(toks) > 3):
+        return "wording"
+    if toks[0][0] in "وف" and len(toks[0]) > 3 and toks[0][1:] in WORDING_START:
+        return "wording"
+    if _work_key(core) in work_titles():
+        return "work"
+    return None
+
+
 def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
     """Fill ``cands`` of every element; exact ones get a single certain candidate."""
     for ch in chains:
@@ -427,6 +475,11 @@ def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
                 _collector(e, trad)
             else:
                 core = _clean(e)
+                why = not_a_narrator(core or e["name"])
+                if why:
+                    e["cands"] = []
+                    e["frag"] = why                       # a sentence of commentary or a quoted work, no narrator
+                    continue
                 e["cands"] = match(core, trad, e["imam_hint"], e.get("death")) if core else []
                 _form_cands(e, core, trad)
                 if not e["cands"] and names.fragment(core or e["name"]):
@@ -445,6 +498,17 @@ def _glued_conj(vocab: dict, t: str) -> bool:
     return (n_stem >= 20 and n_stem >= 10 * n_word) or stem in ("عده", "عدة", "جماعه", "رجل", "رجال", "بعض")
 
 
+def _split_abd(toks: List[str]) -> List[str]:
+    """«عبدالله بن عباس» → «عبد الله بن عباس»: the databases write the servant-of names in two words, isnads often in one («عبدالرحمن»)."""
+    out: List[str] = []
+    for t in toks:
+        if len(t) > 6 and t.startswith("عبدال"):
+            out += ["عبد", t[3:]]
+        else:
+            out.append(t)
+    return out
+
+
 def clean_parts(name: str) -> List[str]:
     """The names a reading holds, cleaned of the isnad words glued to it («قلت لابی عبد الله», «نبا عمرو بن خالد», «… انه»): split at
     a «و» (also glued to the next name, «وزکریا», when the word is no name but what follows it is one). [] when nothing is left."""
@@ -458,7 +522,7 @@ def clean_parts(name: str) -> List[str]:
             parts.append([t[1:]])
         else:
             parts[-1].append(t)
-    out = [" ".join(p) for p in parts if p]
+    out = [" ".join(_split_abd(p)) for p in parts if p]
     return [p for p in out if not sanad_parse.not_a_name(p)] or out[:1]
 
 
@@ -865,7 +929,10 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
 
 
 SCHOOL_IMAMS = {norm(k): v for k, v in sanad_parse._DATA["school_imams"].items()}
-AUTO_SRC_FA["table"] = "نامِ پیشوای مذهب با لقب «الإمام»، از جدول پیشوایان (احمد، مالک، شافعی، بخاری، مسلم)"
+IMAM_TITLES = {norm(f"{t} {a}"): f"noor:{v['ravi_id']}" for k, v in _IMAMS.items()
+               if v.get("ravi_id") and k not in ("prophet", "fatima", "unspecified", "lam_yarwi")
+               for a0 in v.get("noor_aliases", []) if " " not in a0.strip() for a in {a0, bare(a0)} for t in ("امام", "الامام")}
+AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از جدول پیشوایان (احمد، مالک، شافعی، بخاری، مسلم؛ امامان با لقبشان: «الإمام الصادق»)"
 
 
 def _school_imams(rows) -> int:
@@ -877,9 +944,13 @@ def _school_imams(rows) -> int:
             if e.get("exact") or e.get("auto") or e["kind"] != "name":
                 continue
             parts = clean_parts(e["name"])
-            pid = SCHOOL_IMAMS.get(norm(parts[0])) if parts else None
+            key = norm(parts[0]) if parts else ""
+            pid = SCHOOL_IMAMS.get(key)
+            rule = "school_imam"
+            if not pid:
+                pid, rule = IMAM_TITLES.get(key), "imam_title"
             if pid:
-                e["auto"] = dict(id=pid, rule="school_imam", n=1, tot=1, src="table", prec=0.99)
+                e["auto"] = dict(id=pid, rule=rule, n=1, tot=1, src="table", prec=0.99)
                 n += 1
     return n
 

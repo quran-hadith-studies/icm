@@ -364,3 +364,32 @@ def test_the_head_of_a_school_with_the_title_imam_is_that_person_and_others_are_
     assert identity._school_imams([(dict(elems=[]), None, [bare], ["k"])]) == 0           # «أحمد» alone is anybody
     assert sanad_parse.is_anon_group("غیره")
 
+
+
+def test_the_servant_names_written_in_one_word_are_looked_up_as_two_words():
+    assert identity.clean_parts("عبدالله بن عباس") == ["عبد الله بن عباس"]
+    assert identity.clean_parts("جابر بن عبدالرحمن") == ["جابر بن عبد الرحمن"]
+    assert identity.clean_parts("عبد الله") == ["عبد الله"]
+
+
+def test_whose_freedman_he_was_is_part_of_the_name_not_cut_at_the_prophet():
+    assert sanad_parse.strip_nonname("ثوبان مولى رسول الله")["core"] == "ثوبان مولی رسول الله"
+    assert sanad_parse.strip_nonname("عایشه ان رسول الله")["core"] == "عایشه"               # still cut
+
+
+def test_the_imam_with_his_laqab_and_a_title_is_that_imam():
+    for written, pid in (("الامام الصادق", "noor:2107"), ("امام باقر", "noor:5485"), ("الإمام الرضا", "noor:4231")):
+        e = dict(i=1, name=written, kind="name", exact=None, cands=[])
+        assert identity._school_imams([(dict(elems=[]), None, [e], ["k"])]) == 1
+        assert e["auto"]["id"] == pid and e["auto"]["rule"] == "imam_title"
+    bare = dict(i=1, name="الصادق", kind="name", exact=None, cands=[])
+    assert identity._school_imams([(dict(elems=[]), None, [bare], ["k"])]) == 0
+
+
+def test_a_sentence_or_a_quoted_work_in_the_place_of_a_narrator_is_no_narrator():
+    for core in ("دخلت علی ابی عبد الله", "کنت عند", "یدل علی", "اخرج البخاری", "تفسیر القمی"):
+        assert identity.not_a_narrator(core) == "wording", core
+    for core in ("المحاسن", "فقه الرضا"):
+        assert identity.not_a_narrator(core) == "work", core
+    for core in ("محمد بن مسلم", "جابر بن عبد الله", "سفیان"):
+        assert identity.not_a_narrator(core) is None, core

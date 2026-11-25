@@ -103,9 +103,11 @@ def suggest(I: dict, version=None) -> List[dict]:
                 continue
             if e.get("frag"):
                 short = e["name"] if len(e["name"]) <= 70 else e["name"][:70] + "…"
-                add(id=f"not_a_name:{occ}", kind="not_a_name", **base, proposal=dict(op="drop"),
-                    evidence=f"«{short}» شبیه نام هیچ راوی نیست (دست‌کم دو واژه‌اش در هیچ نامی از پایگاه‌ها نیامده): جمله‌ی شرح یا متنِ چسبیده به سند؛ از سند حذف می‌شود.",
-                    confidence="medium")
+                why = {"wording": f"«{short}» با فعل یا واژه‌ی شرح آغاز می‌شود («دخلت علی…»، «اخرج…»): جمله‌ی شرح است نه نامِ راوی؛ از سند حذف می‌شود.",
+                       "work": f"«{short}» نامِ یک کتاب است که در جای راوی آمده، نه راوی؛ از سند حذف می‌شود."}.get(e["frag"]) or \
+                    f"«{short}» شبیه نام هیچ راوی نیست (دست‌کم دو واژه‌اش در هیچ نامی از پایگاه‌ها نیامده): جمله‌ی شرح یا متنِ چسبیده به سند؛ از سند حذف می‌شود."
+                add(id=f"not_a_name:{occ}", kind="not_a_name", **base, proposal=dict(op="drop"), evidence=why,
+                    confidence="high" if e["frag"] in ("wording", "work") else "medium")
                 continue
             default = cd["default"] if cd else None
             s = strip_nonname(e["name"])

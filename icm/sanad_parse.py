@@ -242,6 +242,8 @@ def strip_nonname(name: str) -> dict:
     for i in range(len(toks)):
         rest = toks[i:]
         lead = 1 if rest[0] in ("ان", "انه", "قال", "عن") and len(rest) > 1 else 0
+        if i and not lead and toks[i - 1] in ("مولی", "مولا", "غلام"):
+            continue                                     # «ثوبان مولى رسول الله»: whose freedman he was is part of his name
         if i and (_starts_with(rest[lead:], PROPHET) or (rest[lead] in ("النبی", "رسول") and "الله" in rest[lead:lead + 3])):
             stripped += rest
             reasons.append("prophet")

@@ -272,7 +272,7 @@ def persons_written(db: str, k: str, limit: int = 6) -> list:
     if c is None:
         return []
     try:
-        return [(r[0], r[1]) for r in c.execute("select f.pid, f.n from form f join name nn on nn.id=f.nid where nn.k=? and f.db=? "
+        return [(r[0], r[1]) for r in c.execute("select f.pid, f.n from name nn cross join form f on f.nid=nn.id where nn.k=? and f.db=? "
                                                 "order by f.n desc limit ?", (k, db, limit))]
     except sqlite3.OperationalError:
         return []
