@@ -1,0 +1,14 @@
+{
+"note": "What a book itself says about who its names mean (the author's own rules, as the rijal books quote them). Each rule: where it holds, the written form, and who it stands for. Source of kafi_adda: al-Allama al-Hilli, Khulasat al-aqwal, closing benefit 3 (OpenITI 0726CallamaHilli.Rijal.Masaha004722), quoting al-Kulayni: «whenever I say in my book: a group of our companions from X, they are ...». A member with id null is named by Kulayni but no database id was checked.",
+"kafi_adda": {
+ "source": "الخلاصة للعلامة الحلي، الفائدة الثالثة، عن الكليني",
+ "written": ["عده من اصحابنا", "العده", "عده"],
+ "holds": "the group is the first place of the chain (the Kafi itself, or a book that copies its chain) or comes after al-Kulayni (noor:5717, the Tahdhib: «محمد بن يعقوب، عن عدة من أصحابنا»)",
+ "kulayni": "noor:5717",
+ "groups": {
+  "noor:660": [["محمد بن يحيى العطار", "noor:5698"], ["علي بن موسى الكميداني", "noor:4232"], ["داود بن كورة", "noor:22770"], ["أحمد بن إدريس", "noor:412"], ["علي بن إبراهيم بن هاشم", "noor:3915"]],
+  "noor:632": [["علي بن إبراهيم", "noor:3915"], ["علي بن محمد بن عبد الله بن أذينة", null], ["أحمد بن عبد الله بن أمية", null], ["علي بن الحسن", null]],
+  "noor:2921": [["علي بن محمد بن علان", "noor:4219"], ["محمد بن أبي عبد الله", "noor:35848"], ["محمد بن الحسن", null], ["محمد بن عقيل الكليني", "noor:5480"]]
+ }
+}
+}

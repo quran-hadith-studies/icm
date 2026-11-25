@@ -1005,6 +1005,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _book_names(rows)
     _joint(rows, trad)
     _corpus_ctx(rows)
+    _book_rules(rows)
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
         for e in places:
@@ -1438,6 +1439,29 @@ def _corpus_ctx(rows) -> int:
             got = corpus_ctx.lookup(ks[j], p, nx)
             if got:
                 e["sugg"] = dict(id=got["id"], rule=got["rule"], n=got["n"], tot=got["tot"], src="corpus", prec=got["prec"])
+                n += 1
+    return n
+
+
+BOOK_RULES = json.load(open(os.path.join(os.path.dirname(__file__), "data", "book_rules.json"), encoding="utf-8"))
+
+
+def _book_rules(rows) -> int:
+    """What a book says about its own names (``data/book_rules.json``). Al-Kulayni: «whenever I say in my book: a group of our companions
+    from Ahmad b. Muhammad b. Isa (b. Khalid al-Barqi, Sahl b. Ziyad), they are …»: an unnamed «عدة من أصحابنا» (no narrator by itself) before
+    one of the three, as the first place of the chain or after al-Kulayni, is that group: ``e["group"]`` = {rule, of, source, members: [[name, id]]}."""
+    r = BOOK_RULES["kafi_adda"]
+    written = {names.written_key(x) for x in r["written"]}
+    n = 0
+    for ch, rec, places, ks in rows:
+        live = [j for j, e in enumerate(places) if not e.get("frag")]
+        for t, j in enumerate(live):
+            e = places[j]
+            if ks[j] not in written or e["kind"] != "anon" or e.get("group") or t + 1 >= len(live):
+                continue
+            of = _vouch(places[live[t + 1]])
+            if of in r["groups"] and (t == 0 or _vouch(places[live[t - 1]]) == r["kulayni"]):
+                e["group"] = dict(rule="kafi_adda", of=of, source=r["source"], members=r["groups"][of])
                 n += 1
     return n
 

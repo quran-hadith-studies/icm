@@ -88,6 +88,8 @@ def rows_of(res: dict, hrow_of: dict) -> list:
                 tier, pid, rule, score = "auto", e["auto"]["id"], e["auto"]["rule"], e["auto"].get("prec")
             elif e["kind"] == "anon":
                 tier = "anon"
+                if e.get("group"):                                       # a book's own rule names the group (data/book_rules.json)
+                    rule, cand = "group:" + e["group"]["rule"], ";".join(m[1] or m[0] for m in e["group"]["members"])
             elif e.get("frag"):
                 tier, rule = "frag", e["frag"] if isinstance(e["frag"], str) else "frag"
             elif e.get("sugg"):

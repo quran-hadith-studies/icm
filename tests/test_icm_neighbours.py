@@ -603,3 +603,21 @@ def test_a_name_beside_settled_neighbours_that_the_corpus_reads_as_one_person_is
         identity.corpus_ctx.available, identity.corpus_ctx.lookup = old
     assert n == 1 and mid["sugg"]["id"] == "noor:7" and mid["sugg"]["rule"] == "corpus_pn" and not mid.get("auto")
     assert ("سفيان", "noor:1", "noor:2") in seen                                # (the frag between them is skipped)
+
+
+def test_kulaynis_group_is_named_by_the_person_it_is_said_from():
+    def chain(prev_id, nxt_id, key="عده من اصحابنا"):
+        els = ([_place("x", exact=None)] if False else [])
+        grp = dict(i=1, name="عدة من أصحابنا", kind="anon", exact=None, cands=[])
+        nxt = dict(i=2, name="احمد بن محمد بن عیسی", kind="name", exact=nxt_id, cands=[])
+        pv = dict(i=0, name="محمد بن یعقوب", kind="name", exact=prev_id, cands=[])
+        places = ([pv] if prev_id else []) + [grp, nxt]
+        ks = (["محمد بن يعقوب"] if prev_id else []) + [key, "احمد بن محمد بن عيسي"]
+        identity._book_rules([(dict(wid="w", elems=places), None, places, ks)])
+        return grp
+    g = chain(None, "noor:660")                                                  # the first place of the chain: the Kafi itself
+    assert g["group"]["rule"] == "kafi_adda" and g["group"]["members"][0] == ["محمد بن يحيى العطار", "noor:5698"]
+    assert chain("noor:5717", "noor:660")["group"]["of"] == "noor:660"           # after al-Kulayni (the Tahdhib)
+    assert chain("noor:632", "noor:660").get("group") is None                    # said by somebody else: no rule
+    assert chain(None, "noor:1").get("group") is None                            # not one of the three
+    assert chain(None, "noor:2921")["group"]["members"][1][1] == "noor:35848"
