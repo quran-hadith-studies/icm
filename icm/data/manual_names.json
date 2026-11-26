@@ -1,5 +1,5 @@
 {
-"note": "Written names (identity names.written_key) that a person read through the list of the names the databases do not know (external/icm/unknown_names.csv, 2026-11-25) put on a database person. Used as the middle level (rule manual): the user approves. «names»: written name -> id, or {id, books} when it means him in those books only. «wording»: written names that are no narrator (true, or {books} for those books only); decided by agents reading the 1,000 most frequent open names on 2026-11-25 and checked against v02's settled places.",
+"note": "Written names (identity names.written_key) that a person read through the list of the names the databases do not know (external/icm/unknown_names.csv, 2026-11-25) put on a database person. Used as the middle level (rule manual): the user approves. «names»: written name -> id, or {id, books} when it means him in those books only. «wording»: written names that are no narrator (true, or {books} for those books only); decided by agents reading the 1,000 most frequent open names on 2026-11-25 and checked against v02's settled places. 2026-11-26: 16 more, read by hand from a sample of the open:ambiguous places (one candidate clearly ahead, every written word in the candidate's name in order; two short names are scoped to their book).",
 "names": {
 "ابو بكره نفيع بن الحارث": "kg:7928",
 "ثوبان مولي رسول الله": "kg:2055",
@@ -3089,7 +3089,33 @@
 "يوسف بن يعقوب الماجشوني": "noor:9192",
 "اسود بن عامر": "kg:1141",
 "الاسود": "kg:1146",
-"يحيي بن اليمان": "kg:8360"
+"يحيي بن اليمان": "kg:8360",
+"عبد الكريم الجزري": "noor:3355",
+"ابراهيم بن بسطام": "noor:27702",
+"محمد بن هارون بن موسي التلعكبري": "noor:9118",
+"صالح جزره": "kg:19524",
+"عبد الواحد بن حماد بن الحارث": "kg:48025",
+"سعيد بن السايب بن يسار": "kg:3295",
+"ابو جعفر محمد بن علي بن الاسود": "noor:5484",
+"ابراهيم الرافعي": {
+"id": "noor:135",
+"books": [
+"hadithai-065"
+]
+},
+"محمد بن عبيد الكندي": "noor:5466",
+"سليم مولي الشعبي": "noor:2820",
+"عبد الله بن عباس بن عبد المطلب": "noor:3425",
+"اسحاق بن سعيد بن عمرو ابن سعيد بن العاص": "kg:944",
+"جبير بن الحويرث": "kg:13530",
+"احمد بن عامر": {
+"id": "noor:521",
+"books": [
+"angel01499"
+]
+},
+"ابن ميمون القداح": "noor:3649",
+"عمار الدهني": "noor:4262"
 },
 "wording": {
 "الله": true,
