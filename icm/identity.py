@@ -1031,36 +1031,44 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
 _LEAD_SKIP = {"بن", "ابن", "بنت", "ال", "و"}
 _LEAD_KUNYA = {"ابو", "ابي", "ابا", "ام"}
 AUTO_SRC_FA["clear_lead"] = ("تنها یک شخص در پایگاه با این نام می‌خواند: همه‌ی واژه‌های نام (دست‌کم دو واژه‌ی غیر از کنیه) به همان ترتیب در نامِ او هست، "
-                             "میان آن‌ها نام پدری جا نیفتاده (جز پیش از نسبتِ پایانی) و نامزد بعدی دست‌کم ۰٫۲۵ کمتر می‌خواند (۹۹٫۷٪ درست بر جاهای تعیین‌شده)")
+                             "میان آن‌ها نام پدری جا نیفتاده (جز پیش از نسبتِ پایانی) و هیچ نامزد دیگری (جز ثبتِ دوباره‌ی همان شخص) به همین شکل نمی‌خواند (۹۹٫۷٪ درست بر جاهای تعیین‌شده)")
 
 
-def _clear_lead(core: str, cands: list, margin: float = 0.25) -> Optional[dict]:
-    """The candidate that fits a written name word for word while the next one is far behind: every written word (the leading kunya may be
-    missing) is in the person's name in the same order with nothing in between, except a skipped ancestor before a closing nisba
-    («عبد الكريم الجزري» = «عبد الكريم بن مالك الجزري»); at most three more words follow («القمي», «الطائي»). A name of fewer than two words
-    besides a kunya fits too many people and is left alone; so is a person called «غير …». Measured on Noor's settled places: 99.7% right."""
-    if not cands:
-        return None
-    top = cands[0]
-    if top.get("cov", 0) < 0.97 or (len(cands) > 1 and cands[1].get("cov", 0) > top["cov"] - margin):
-        return None
-    w = [t for t in names.written_key(core or "").split() if t not in _LEAD_SKIP]
-    lab = [t for t in names.written_key(top.get("label") or "").split() if t not in _LEAD_SKIP]
+def _fits_word_for_word(w: List[str], label: str) -> bool:
+    """Every written word (``w``, without «بن» and «ال») is in the person's name in the same order with nothing in between, except a skipped
+    ancestor before a closing nisba; at most three more words follow."""
+    lab = [t for t in names.written_key(label or "").split() if t not in _LEAD_SKIP]
     if not w or not lab or lab[0] == "غير":
-        return None
+        return False
     if w[0] in _LEAD_KUNYA and len(w) > 1 and w[1] in lab:
         w = w[1:]
     if len([t for t in w if t not in _LEAD_KUNYA]) < 2:
-        return None
+        return False                                            # one word fits too many people
     nisba = len(w) > 1 and w[-1].startswith("ال") and w[-1].endswith("ي") and w[-1] == lab[-1]
     j, last = 0, -1
     for t in w:
         while j < len(lab) and lab[j] != t:
             j += 1
         if j == len(lab) or (last >= 0 and j != last + 1 and not (nisba and t == w[-1])):
-            return None
+            return False
         last, j = j, j + 1
-    return top if len(lab) - 1 - last <= 3 else None
+    return len(lab) - 1 - last <= 3
+
+
+def _clear_lead(core: str, cands: list) -> Optional[dict]:
+    """The candidate that is the only person the written name fits word for word (``_fits_word_for_word``); another record of the same name
+    (a person the databases hold twice) does not count as a second person. A name of fewer than two words besides a kunya fits too many people
+    and is left alone; so is a person called «غير …». Measured on Noor's settled places: 99.7% right."""
+    if not cands or cands[0].get("cov", 0) < 0.97:
+        return None
+    w = [t for t in names.written_key(core or "").split() if t not in _LEAD_SKIP]
+    if not _fits_word_for_word(w, cands[0].get("label")):
+        return None
+    same = lambda a, b: [t for t in names.written_key(a or "").split() if t not in _LEAD_SKIP] == [t for t in names.written_key(b or "").split() if t not in _LEAD_SKIP]
+    for c in cands[1:]:
+        if _fits_word_for_word(w, c.get("label")) and not same(c.get("label"), cands[0].get("label")):
+            return None
+    return cands[0]
 
 
 def _clear_lead_links(rows) -> int:

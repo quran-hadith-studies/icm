@@ -734,7 +734,7 @@ def test_a_name_marked_wording_by_hand_is_no_narrator_everywhere_or_in_its_books
         identity.MANUAL_WORDING = old
 
 
-def test_clear_lead_takes_only_a_candidate_that_fits_word_for_word_and_is_far_ahead():
+def test_clear_lead_takes_only_the_one_person_a_name_fits_word_for_word():
     c = lambda label, cov=1.0, nxt=0.5: [dict(id="noor:1", label=label, cov=cov), dict(id="noor:2", label="شخص آخر", cov=nxt)]
     ok = lambda w, lab, **k: identity._clear_lead(w, c(lab, **k)) is not None
     assert ok("ابراهيم بن بسطام", "إبراهيم بن بسطام")
@@ -745,5 +745,8 @@ def test_clear_lead_takes_only_a_candidate_that_fits_word_for_word_and_is_far_ah
     assert not ok("ابی سعید الازدی", "أبو سعيد")                           # a bare kunya
     assert not ok("حارثه", "حارثة بن مضرب العبدي")                         # one word fits too many people
     assert not ok("ابن سماعه بن مهران", "غير سماعة بن مهران")
-    assert not ok("ابراهيم بن بسطام", "إبراهيم بن بسطام", nxt=0.9)         # the next candidate is close
+    two = lambda a, b: [dict(id="noor:1", label=a, cov=1.0), dict(id="noor:2", label=b, cov=0.98)]
+    assert identity._clear_lead("مالک بن انس الاصبحی", two("مالك بن أنس الأصبحي", "مالك بن أبي عامر أبو أنس الأصبحي"))["id"] == "noor:1"   # the other one has words in between
+    assert identity._clear_lead("مالک بن انس", two("مالك بن أنس", "مالك بن أنس")) is not None       # the same name twice is one person held twice
+    assert identity._clear_lead("محمد بن علی", two("محمد بن علي الطوسي", "محمد بن علي الباقر")) is None     # two persons fit
     assert identity._clear_lead("ابراهيم بن بسطام", []) is None
