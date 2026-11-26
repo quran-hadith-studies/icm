@@ -4656,6 +4656,27 @@
 "hadithai-065",
 "angel01566"
 ]
+},
+"الحسين بن ميمون": {
+"id": "wiki:c6d05113c45b",
+"books": [
+"angel01912",
+"angel01904",
+"angel01911",
+"hadithai-038"
+]
+},
+"ابو عبد الله محمد بن بندار": {
+"id": "wiki:1f0cb6ef547f",
+"books": [
+"angel02526"
+]
+},
+"ابو محمد عبد الله بن محمد القاضي": {
+"id": "wiki:cc44f4e9884d",
+"books": [
+"angel02526"
+]
 }
 },
 "wording": {
@@ -5879,7 +5900,8 @@
 "المحمدين": true,
 "ابنا بسطام": true,
 "نبينا": true,
-"سيد الروساء": true
+"سيد الروساء": true,
+"هما": true
 },
 "places": [
 {
@@ -7731,7 +7753,8 @@
 "name": "عمر بن يزيد",
 "id": "noor:4351",
 "books": [
-"angel01346"
+"angel01346",
+"angel01370"
 ],
 "prev": [
 "الحسن بن محبوب",
@@ -7799,6 +7822,188 @@
 ],
 "unsure": true,
 "why": "«في أصول الكافي: علي بن محمد عن بعض أصحابه»: علان الكليني شيخ الكليني (غير مؤكد: أو ابن بندار)"
+},
+{
+"name": "ابان",
+"id": "noor:28",
+"books": [
+"angel55796",
+"hadithai-160"
+],
+"first": true,
+"why": "كتاب سليم: «قال أبان قال سليم»: أبان بن أبي عياش راوي الكتاب"
+},
+{
+"name": "ابو القاسم",
+"id": "noor:2512",
+"books": [
+"rezwan13070",
+"rezwan12870",
+"rezwan12860",
+"rezwan12880",
+"rezwan12890"
+],
+"prev": [
+"ابو هريره"
+],
+"why": "مسند أحمد: «سمعت أبا هريرة يقول سمعت أبا القاسم ﷺ»: النبي"
+},
+{
+"name": "اسماعيل",
+"id": "kg:1012",
+"books": [
+"sunnah-AH04U-03-NSI-H-004"
+],
+"prev": [
+"علي بن حجر"
+],
+"why": "السنن الكبرى: «أخبرنا علي بن حجر أنا إسماعيل»: إسماعيل بن جعفر"
+},
+{
+"name": "الزبير",
+"id": "kg:1430",
+"books": [
+"rezwan14060"
+],
+"prev": [
+"احمد بن سعيد",
+"احمد بن سعيد الدمشقي"
+],
+"why": "الأخبار الموفقيات: «حدثنا أحمد بن سعيد قال حدثني الزبير»: المؤلف الزبير بن بكار"
+},
+{
+"name": "ابو محمد",
+"id": "kg:23223",
+"books": [
+"rezwan15170"
+],
+"first": true,
+"why": "تأويل مختلف الحديث: «قال أبو محمد»: المؤلف ابن قتيبة"
+},
+{
+"name": "ابو محمد الحسن بن الحسين بن بابويه",
+"id": "noor:1058",
+"books": [
+"hadithai-118",
+"angel01431"
+],
+"first": true,
+"why": "بشارة المصطفى: «أخبرنا الشيخ … أبو محمد الحسن بن الحسين بن بابويه»: حسكا شيخ المؤلف"
+},
+{
+"name": "جعفر بن احمد",
+"id": "noor:22384",
+"books": [
+"hadithai-008",
+"angel01446"
+],
+"first": true,
+"unsure": true,
+"why": "تفسير القمي: «حدثنا جعفر بن أحمد قال حدثنا عبد الكريم بن عبد الرحيم» (غير مؤكد: من هو جعفر بن أحمد في نور)"
+},
+{
+"name": "عبد الرحمن",
+"id": "kg:20804",
+"books": [
+"rezwan20130"
+],
+"first": true,
+"next": [
+"خيثمه",
+"ابو الحسن خيثمه"
+],
+"why": "حديث خيثمة: «أخبرنا عبد الرحمن أخبرنا خيثمة»: عبد الرحمن بن عثمان بن أبي نصر راوي خيثمة"
+},
+{
+"name": "ابو زيد",
+"id": "noor:4316",
+"books": [
+"angel01403",
+"rezwan21470",
+"angel02883"
+],
+"first": true,
+"why": "السقيفة وفدك / مقاتل الطالبيين: «حدثنا أبو زيد»: عمر بن شبة"
+},
+{
+"name": "عبد الوهاب",
+"id": "kg:5281",
+"books": [
+"rezwan20050"
+],
+"next": [
+"ابن عون"
+],
+"why": "مصنفات ابن البختري: «حدثنا أحمد قال حدثنا عبد الوهاب قال أخبرنا ابن عون»: عبد الوهاب بن عطاء الخفاف"
+},
+{
+"name": "بن الفضل",
+"id": "kg:27734",
+"books": [
+"rezwan30100"
+],
+"first": true,
+"why": "الكفاية: «أخبرنا ابن الفضل قال أنا عبد الله بن جعفر (بن درستويه)»: محمد بن الحسين بن الفضل القطان"
+},
+{
+"name": "ابو احمد الحسن بن عبد الله",
+"id": "noor:1114",
+"books": [
+"angel80996"
+],
+"why": "الاعتبار وسلوة العارفين: أبو أحمد الحسن بن عبد الله بن سعيد العسكري"
+},
+{
+"name": "عم عبيد الله",
+"id": "kg:8513",
+"books": [
+"sunnah-AH04U-03-NSI-H-004"
+],
+"why": "السنن الكبرى: «أخبرنا عبيد الله بن سعد بن إبراهيم بن سعد قال نا عمي»: يعقوب بن إبراهيم بن سعد"
+},
+{
+"name": "ابن سعد",
+"id": "kg:29199",
+"books": [
+"rezwan36240"
+],
+"first": true,
+"unsure": true,
+"why": "كنز العمال: رمز «ابن سعد»: محمد بن سعد صاحب الطبقات"
+},
+{
+"name": "ابن ابو شيبه",
+"id": "kg:5049",
+"books": [
+"rezwan34490"
+],
+"unsure": true,
+"why": "محاسن الوسائل: «ابن أبي شيبة»: أبو بكر صاحب المصنف (غير مؤكد)"
+},
+{
+"name": "ابو عبد الله الشيرازي",
+"id": "wiki:3027c5bb5a27",
+"books": [
+"hadithai-075",
+"angel01485"
+],
+"first": true,
+"why": "شواهد التنزيل: شيخ الحسكاني (شخص ويكي)"
+},
+{
+"name": "محمد بن سالم",
+"id": "wiki:dc280bfde0ad",
+"books": [
+"angel01912",
+"angel01904",
+"angel01911",
+"hadithai-038"
+],
+"prev": [
+"الحسين بن ميمون",
+"الحسن بن ميمون"
+],
+"why": "سند الكافي: عبد الرزاق بن مهران عن الحسين بن ميمون عن محمد بن سالم عن أبي جعفر (شخص ويكي)"
 }
 ],
 "places_note": "«places»: a written name that means a person only at a place of a book's chains, read by hand on 2026-11-26 from the largest groups of open places (name, book, the names before and after, checked against the persons the settled chains hold between the same neighbours). Fields: name (written key), id, books (left out: any book), first (the chain's first name), prev / next (the written name before / after; \"^\" and \"$\" are the chain's ends), late (read after the chains with ids had their say), why (the book's habit, in Arabic). Rule manual_place, the middle level. They cover the transmitters who open the chains of a book («حدثنا عبد الله» of Ibn Abi al-Dunya's books, «حدثني يحيى عن مالك» of the Muwatta), the chain of the Ja'fariyyat, and the short names of al-Wafi and Bihar al-anwar. A rule may say \"unsure\": true: read last of all, as a suggestion (manual_unsure)."
