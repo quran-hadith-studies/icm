@@ -589,7 +589,7 @@ def test_a_name_beside_settled_neighbours_that_the_corpus_reads_as_one_person_is
     seen = []
     identity.corpus_ctx.available = lambda: True
 
-    def look(k, p, n, book=None, author=None):
+    def look(k, p, n, book=None, author=None, pk=None, nk=None):
         seen.append((k, p, n))
         return dict(id="noor:7", rule="corpus_pn", n=5, tot=5, prec=0.997) if (k, p, n) == ("سفيان", "noor:1", "noor:2") else None
     identity.corpus_ctx.lookup = look
@@ -628,6 +628,52 @@ def test_a_name_is_read_by_its_own_book_and_then_by_the_authors_books(tmp_path):
         assert cc.lookup("محمد", "noor:1", "noor:2", "b7", "A:ص") is None                        # another book of another author says nothing
         assert cc.lookup("محمد", "noor:1", "noor:2", "b9", "A:س") is None                         # the author's books disagree (b1: 9, b3: 8)
         assert cc.lookup("علي بن ابراهيم", "^", "noor:2", "b1", "A:س")["rule"] == "book_p"            # (the start of a chain is a neighbour too)
+    finally:
+        config.NAMES_DB, corpus._books_meta = old
+        cc._META.clear()
+
+
+def test_a_sentence_with_a_function_word_and_no_candidate_is_wording_but_a_name_is_not():
+    assert identity._sentence_like(identity.norm("يري رجلا من اهل الجنه فلينظر"))
+    assert identity._sentence_like(identity.norm("الامه قد اتفقت"))
+    assert not identity._sentence_like(identity.norm("سعد بن عبد الله"))               # (a nasab)
+    assert not identity._sentence_like(identity.norm("ابو هريره مثل ذلك ولم"))          # (a kunya leads: left for the cut)
+    assert not identity._sentence_like(identity.norm("محمد بن يحيى"))
+
+
+def test_the_corpus_reads_a_name_alone_and_by_its_open_neighbours_and_a_suggestion_vouches_once(tmp_path):
+    import sqlite3
+    from icm import config, corpus
+    from icm.build import corpus_ctx as cc
+    src = str(tmp_path / "v02.sqlite")
+    db = sqlite3.connect(src)
+    db.executescript("create table hadith(book text); create table chain_narrator(hrow int, aid text, seq int, role text, k text, pid text, tier text, kind text);")
+    for h in range(1, 9):                                                  # 8 chains in 4 books: فضيل · محمد · زراره, the middle one settled as noor:9
+        db.execute("insert into hadith values (?)", (f"b{h % 4}",))
+        for seq, (k, pid, tier) in enumerate([("فضيل", None, "none"), ("محمد", "noor:9", "auto"), ("زراره", None, "none")]):
+            db.execute("insert into chain_narrator values (?,?,?,?,?,?,?,?)", (h, "a", seq, "narrator", k, pid, tier, "name"))
+    db.commit()
+    old = (config.NAMES_DB, corpus._books_meta)
+    config.NAMES_DB = str(tmp_path / "names.sqlite")
+    corpus._books_meta = {}
+    try:
+        cc.build(src=src, log=lambda *a: None)
+        assert cc.lookup("محمد", None, None)["rule"] == "corpus_name"
+        got = cc.lookup("محمد", None, None, pk="فضيل", nk="زراره")
+        assert got["id"] == "noor:9" and got["rule"] == "corpus_wpn"
+        assert cc.lookup("محمد", None, None, pk="سفيان", nk="زراره")["rule"] == "corpus_name"     # (the pair is unknown: the name alone says it)
+        assert cc.lookup("سليمان", None, None) is None
+        # the second hop: a neighbour's suggestion stands in for its id, once, and does not vouch further
+        a, b = _place("فضيل"), _place("محمد")
+        a["sugg"] = dict(id="noor:1", rule="x", prec=0.98)
+        old_look = identity.corpus_ctx.lookup
+        identity.corpus_ctx.lookup = lambda k, p, n, bk=None, au=None, pk=None, nk=None: (
+            dict(id="noor:9", rule="corpus_p", n=3, tot=3, prec=0.99) if (k, p) == ("محمد", "noor:1") else None)
+        try:
+            identity._corpus_ctx([(dict(wid="w", elems=[a, b]), None, [a, b], ["فضيل", "محمد"])])
+        finally:
+            identity.corpus_ctx.lookup = old_look
+        assert b["sugg"]["id"] == "noor:9" and b["sugg"]["hop"] and b["sugg"]["prec"] < 0.99
     finally:
         config.NAMES_DB, corpus._books_meta = old
         cc._META.clear()

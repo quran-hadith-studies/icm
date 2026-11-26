@@ -508,6 +508,17 @@ def not_a_narrator(core: str) -> Optional[str]:
     return None
 
 
+SENTENCE_WORDS = frozenset(norm(w) for w in "من في الي ان لا ما هذا هذه قال قلت فقال ثم او كان كانت انه انها له لها به بها هو هي ذلك الذي التي حتي اذا لم لن قد كل مع".split())
+NAME_LEADS = frozenset(norm(w) for w in "ابو ابي ابا ام عبد".split())
+
+
+def _sentence_like(core: str) -> bool:
+    """Three words or more, no «بن», a function word of the language («من», «في», «لم», «قد» …) and no candidate: a sentence of commentary or of the text,
+    not a name (3,764 open places on v02; the 45 read by hand were all sentences). A name led by a kunya («ابو هريرة مثل ذلك ولم») is left."""
+    t = (core or "").split()
+    return len(t) >= 3 and t[0] not in NAME_LEADS and not {"بن", "ابن", "بنت"} & set(t) and any(w in SENTENCE_WORDS for w in t)
+
+
 def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
     """Fill ``cands`` of every element; exact ones get a single certain candidate."""
     for ch in chains:
@@ -537,6 +548,8 @@ def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
                 _form_cands(e, core, trad)
                 if not e["cands"] and names.fragment(core or e["name"]):
                     e["frag"] = True                      # no narrator's name looks like this: a sentence of commentary, matn glued to the isnad
+                elif not e["cands"] and _sentence_like(core):
+                    e["frag"] = "wording"
         _derive_relatives(ch)
         for e in ch["elems"]:
             _hai_candidate(e)
@@ -1437,31 +1450,77 @@ SUGG_FA["author_n"] = "در کتاب‌های همین نویسنده، این �
 SUGG_FA["author_name"] = "در کتاب‌های همین نویسنده، این نام در دست‌کم ۳ جای تعیین‌شده و ۹۵٪ آن‌ها همین شخص است"
 
 
+SUGG_FA["corpus_name"] = "در کلِ پیکره، این نام (بدون همسایه) در دست‌کم ۳ جای تعیین‌شده و دو کتاب، ۹۵٪ همین شخص است"
+SUGG_FA["corpus_wpn"] = "در کلِ پیکره، همین نام میان همین دو نامِ نوشته‌شده‌ی همسایه (که خودشان ممکن است باز باشند) در دست‌کم ۳ جا و دو کتاب (≥۹۵٪) همین شخص است"
+SUGG_FA["corpus_wp"] = "در کلِ پیکره، همین نام پس از همین نامِ نوشته‌شده‌ی همسایه در دست‌کم ۵ جا و دو کتاب (≥۹۸٪) همین شخص است"
+SUGG_FA["corpus_wn"] = "در کلِ پیکره، همین نام پیش از همین نامِ نوشته‌شده‌ی همسایه در دست‌کم ۵ جا و دو کتاب (≥۹۸٪) همین شخص است"
+HOP2_PREC = 0.95                        # a neighbour's own suggestion (they are 97-99% right) when it carries no number
+
+
 def _corpus_ctx(rows) -> int:
     """A written name beside settled neighbours that v02's own settled places (``icm/build/corpus_ctx.py``) read as one person every time
     (at least 3 places in 2 books, 95%): that person, a suggestion (``corpus_pn`` / ``corpus_p`` / ``corpus_n``; measured leaving each book
-    out: 99.7% / 98.2% / 98.7%). The neighbour must be settled itself (exact or automatic), so no suggestion rests on another."""
+    out: 99.7% / 98.2% / 98.7%), read in the place's own book and its author's books first (``book_*`` / ``author_*``), and by the name alone or
+    the neighbours' *written* names when no neighbour is settled (``corpus_name`` / ``corpus_wpn`` / ``corpus_wp`` / ``corpus_wn``). A second pass lets a
+    place whose neighbour got a suggestion in the first pass read that person as the neighbour (``hop``; 99% on settled places, the prec is
+    multiplied by the neighbour's): the second pass's suggestions do not vouch for anything. The chain is the narrators' (collectors, frags left
+    out), as in the table the contexts were counted on."""
     if not corpus_ctx.available():
         return 0
     n = 0
     metas = corpus.books_meta()
+    later = []
     for ch, rec, places, ks in rows:
         book = (rec or {}).get("book")
         author = (metas.get(book) or {}).get("author")
         author = "A:" + author if author else None
-        live = [j for j, e in enumerate(places) if not e.get("frag")]
+        live = [j for j, e in enumerate(places) if not e.get("frag") and e["kind"] != "collector" and e.get("role") != "collector"]
         pos = {j: t for t, j in enumerate(live)}
+
+        def around(t):
+            pj = live[t - 1] if t else None
+            nj = live[t + 1] if t + 1 < len(live) else None
+            return pj, nj
         for j in live:
             e = places[j]
             if e.get("exact") or e.get("auto") or e.get("sugg") or e["kind"] != "name" or e.get("amb") or not ks[j]:
                 continue
-            t = pos[j]
-            p = _vouch(places[live[t - 1]]) if t else "^"
-            nx = _vouch(places[live[t + 1]]) if t + 1 < len(live) else "$"
-            got = corpus_ctx.lookup(ks[j], p, nx, book, author)
+            pj, nj = around(pos[j])
+            p = _vouch(places[pj]) if pj is not None else "^"
+            nx = _vouch(places[nj]) if nj is not None else "$"
+            pk = ks[pj] if pj is not None else "^"
+            nk = ks[nj] if nj is not None else "$"
+            got = corpus_ctx.lookup(ks[j], p, nx, book, author, pk or None, nk or None)
             if got:
                 e["sugg"] = dict(id=got["id"], rule=got["rule"], n=got["n"], tot=got["tot"], src="corpus", prec=got["prec"])
                 n += 1
+            else:
+                later.append((j, e, places, live, pos, ks, book, author))
+    done = []
+    for j, e, places, live, pos, ks, book, author in later:
+        t = pos[j]
+        pe = places[live[t - 1]] if t else None
+        ne = places[live[t + 1]] if t + 1 < len(live) else None
+
+        def vouch(x, edge):
+            if x is None:
+                return edge, 1.0, False
+            v = _vouch(x)
+            if v:
+                return v, 1.0, False
+            sg = x.get("sugg")
+            return (sg["id"], min(sg.get("prec") or HOP2_PREC, 0.995), True) if sg and not sg.get("hop") else (None, 1.0, False)
+        (p, pp, pv), (nx, np_, nv) = vouch(pe, "^"), vouch(ne, "$")
+        if not (pv or nv) or (p is None and nx is None):          # no suggestion in play (the first pass saw the same), or nothing to go on
+            continue
+        got = corpus_ctx.lookup(ks[j], p, nx, book, author)
+        if got and got["rule"].rsplit("_", 1)[-1] in ("pn", "p", "n"):
+            done.append((e, dict(id=got["id"], rule=got["rule"], n=got["n"], tot=got["tot"], src="corpus", hop=True,
+                                 prec=round((got["prec"] or 0.95) * pp * np_, 4))))
+    for e, sg in done:
+        if not e.get("sugg"):
+            e["sugg"] = sg
+            n += 1
     return n
 
 

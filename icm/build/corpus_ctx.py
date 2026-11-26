@@ -15,7 +15,8 @@ frag («وقال», a sigla) stands between are skipped.
 
 The same is counted inside one book and inside one author's books («محمد» in the Wafi is al-Attar, «الضحاك» in Ibn Abi Shayba is b. Muzahim):
 a book (or author) context is kept at 2 places and 90% (name alone: 3 and 95%), the author's at 3 and 95%, and each tier's precision is measured
-leaving the place itself out. The book's own usage is read first and the corpus-wide one after it.
+leaving the place itself out. The book's own usage is read first and the corpus-wide one after it. Corpus-wide there are also the name alone and the name
+with the neighbours' written names (``name``, ``wpn``, ``wp``, ``wn``: a neighbour that is itself open still tells), measured leaving the book out.
 
     available() / key() / meta()
     lookup(k, p, n, book=None, author=None) -> {id, rule, n, tot, prec} | None      (p, n: settled person ids or None; "^" / "$" at the ends of a chain)
@@ -37,6 +38,8 @@ from ..names import hkey
 NEED, SHARE, BOOKS = 3, 0.95, 2
 SCOPE_NEED = {"book_pn": (2, 0.9), "book_p": (2, 0.9), "book_n": (2, 0.9), "book_name": (3, 0.95),
               "author_pn": (3, 0.95), "author_p": (3, 0.95), "author_n": (3, 0.95), "author_name": (3, 0.95)}
+# the whole corpus, no settled neighbour needed: the name alone, and with the neighbours' *written* names (a neighbour that is itself open)
+EXTRA_NEED = {"name": (3, 0.95), "wpn": (3, 0.95), "wp": (5, 0.98), "wn": (5, 0.98)}
 SCOPE_ORDER = ("book_pn", "book_p", "book_n", "book_name", "author_pn", "author_p", "author_n", "author_name")
 _local = threading.local()
 
@@ -96,18 +99,26 @@ def _scoped(c, prec, tier, scope, k, p, n):
     return dict(id=r[0], rule=tier, n=r[1], tot=r[2], prec=prec.get(tier)) if r else None
 
 
-def lookup(k: str, p, n, book=None, author=None) -> Optional[dict]:
+def lookup(k: str, p, n, book=None, author=None, pk=None, nk=None) -> Optional[dict]:
     c = _conn()
     if c is None or not k:
         return None
     prec = meta().get("prec") or {}
     scopes = {"book": book, "author": author}
     # the book's own usage first, then the corpus-wide one, then the book / author on the name alone
-    seq = ["book_pn", "pn", "book_p", "p", "book_n", "n", "book_name", "author_pn", "author_p", "author_n", "author_name"]
+    seq = ["book_pn", "pn", "book_p", "p", "book_n", "n", "wpn", "book_name", "author_pn", "author_p", "author_n", "name", "author_name", "wp", "wn"]
     for tier in seq:
         if tier in ("pn", "p", "n"):
             parts = {"pn": (k, p, n), "p": (k, p), "n": (k, n)}[tier]
             if any(x is None for x in parts[1:]):
+                continue
+            r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, *parts),)).fetchone()
+            if r:
+                return dict(id=r[0], rule="corpus_" + tier, n=r[1], tot=r[2], prec=prec.get(tier))
+            continue
+        if tier in EXTRA_NEED:
+            parts = {"name": (k,), "wpn": (k, pk, nk), "wp": (k, pk), "wn": (k, nk)}[tier]
+            if any(x is None for x in parts):
                 continue
             r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, *parts),)).fetchone()
             if r:
@@ -224,6 +235,69 @@ def _scoped_build(chains, book, log):
     return rows, prec, dict(seen)
 
 
+def _extra_build(chains, book, log):
+    """The tiers of ``EXTRA_NEED``, one pass each (rows for ``ctx``, {tier: precision}, {tier: places measured}); precision leaves each place's book out."""
+    rows, prec, seen_out = [], {}, {}
+    wpn = None                                  # (predict, parts_of) of the two-neighbour tier: the one-neighbour tiers are measured where it says nothing
+    for tier in EXTRA_NEED:
+        need, share = EXTRA_NEED[tier]
+        cnt: Dict[int, Dict[tuple, int]] = {}
+
+        def parts_of(pl, i, t=None, tier=tier):
+            k = pl[i][0]
+            pk = pl[i - 1][0] if i else "^"
+            nk = pl[i + 1][0] if i + 1 < len(pl) else "$"
+            return {"name": (k,), "wpn": (k, pk, nk), "wp": (k, pk), "wn": (k, nk)}[t or tier]
+
+        for (h, _), pl in chains.items():
+            b = book.get(h)
+            for i, (k, pid, kind) in enumerate(pl):
+                if pid and kind == "name" and k:
+                    d = cnt.setdefault(hkey("v02", tier, *parts_of(pl, i)), {})
+                    d[(b, pid)] = d.get((b, pid), 0) + 1
+
+        def predict(h, exclude, cnt=cnt, need=need, share=share):        # (bound now: the wpn one is used in later passes)
+            d = cnt.get(h)
+            if not d:
+                return None
+            tot: Dict[str, int] = {}
+            books = set()
+            for (b, pid), v in d.items():
+                if b != exclude:
+                    tot[pid] = tot.get(pid, 0) + v
+                    books.add(b)
+            t = sum(tot.values())
+            if t < need or len(books) < BOOKS:
+                return None
+            top, pid = max((v, p) for p, v in tot.items())
+            return (pid, top, t) if top / t >= share else None
+
+        right = seen = 0
+        for (h, _), pl in itertools.islice(chains.items(), 0, None, 6):
+            b = book.get(h)
+            for i, (k, pid, kind) in enumerate(pl):
+                if pid and kind == "name" and k and len(k.split()) <= 3:
+                    if tier in ("wp", "wn") and wpn and wpn[0](hkey("v02", "wpn", *wpn[1](pl, i, "wpn")), b):
+                        continue
+                    got = predict(hkey("v02", tier, *parts_of(pl, i)), b)
+                    if got:
+                        seen += 1
+                        right += got[0] == pid
+        if tier == "wpn":
+            wpn = (predict, parts_of)
+        prec[tier] = round(right / seen, 4) if seen else None
+        seen_out[tier] = seen
+        n0 = len(rows)
+        for h, d in cnt.items():
+            got = predict(h, None)
+            if got:
+                rows.append((h, tier, got[0], got[1], got[2]))
+        log(f"{tier}: {len(cnt)} contexts, {len(rows) - n0} kept, leave-book-out precision {prec[tier]} over {seen}")
+        if tier != "wpn":
+            del cnt
+    return rows, prec, seen_out
+
+
 def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> dict:
     src = src or config.V02_DB
     dst = dst or path()
@@ -269,8 +343,11 @@ def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> di
     prec = {t: round(right[t] / seen[t], 4) for t in seen}
     log(f"leave-book-out precision {prec} over {dict(seen)}")
     scoped_rows, sprec, sseen = _scoped_build(chains, book, log)
+    extra_rows, eprec, eseen = _extra_build(chains, book, log)
     prec.update(sprec)
+    prec.update(eprec)
     seen.update(sseen)
+    seen.update(eseen)
     tmp = dst + ".tmp"
     if os.path.exists(tmp):
         os.remove(tmp)
@@ -282,7 +359,7 @@ def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> di
         got = predict(cx)
         if got:
             rows.append((hkey("v02", cx[0], *cx[1:]), cx[0], got[0], got[1], got[2]))
-    rows += scoped_rows
+    rows += scoped_rows + extra_rows
     out.executemany("insert or replace into ctx values (?,?,?,?,?)", rows)
     m = dict(built=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), contexts=len(rows), prec=prec, seen=dict(seen),
              need=NEED, share=SHARE, books=BOOKS)
