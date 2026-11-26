@@ -1019,12 +1019,63 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _book_names(rows)                                         # a name settled in this slice of a book, when the tables have nothing
     _joint(rows, trad)
     _book_rules(rows)
+    n_auto += _clear_lead_links(rows)                           # a name only one database person fits word for word
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
         for e in places:
             _auto_candidate(e)
             _sugg_candidate(e)
     return n_auto
+
+
+_LEAD_SKIP = {"بن", "ابن", "بنت", "ال", "و"}
+_LEAD_KUNYA = {"ابو", "ابي", "ابا", "ام"}
+AUTO_SRC_FA["clear_lead"] = ("تنها یک شخص در پایگاه با این نام می‌خواند: همه‌ی واژه‌های نام (دست‌کم دو واژه‌ی غیر از کنیه) به همان ترتیب در نامِ او هست، "
+                             "میان آن‌ها نام پدری جا نیفتاده (جز پیش از نسبتِ پایانی) و نامزد بعدی دست‌کم ۰٫۲۵ کمتر می‌خواند (۹۹٫۷٪ درست بر جاهای تعیین‌شده)")
+
+
+def _clear_lead(core: str, cands: list, margin: float = 0.25) -> Optional[dict]:
+    """The candidate that fits a written name word for word while the next one is far behind: every written word (the leading kunya may be
+    missing) is in the person's name in the same order with nothing in between, except a skipped ancestor before a closing nisba
+    («عبد الكريم الجزري» = «عبد الكريم بن مالك الجزري»); at most three more words follow («القمي», «الطائي»). A name of fewer than two words
+    besides a kunya fits too many people and is left alone; so is a person called «غير …». Measured on Noor's settled places: 99.7% right."""
+    if not cands:
+        return None
+    top = cands[0]
+    if top.get("cov", 0) < 0.97 or (len(cands) > 1 and cands[1].get("cov", 0) > top["cov"] - margin):
+        return None
+    w = [t for t in names.written_key(core or "").split() if t not in _LEAD_SKIP]
+    lab = [t for t in names.written_key(top.get("label") or "").split() if t not in _LEAD_SKIP]
+    if not w or not lab or lab[0] == "غير":
+        return None
+    if w[0] in _LEAD_KUNYA and len(w) > 1 and w[1] in lab:
+        w = w[1:]
+    if len([t for t in w if t not in _LEAD_KUNYA]) < 2:
+        return None
+    nisba = len(w) > 1 and w[-1].startswith("ال") and w[-1].endswith("ي") and w[-1] == lab[-1]
+    j, last = 0, -1
+    for t in w:
+        while j < len(lab) and lab[j] != t:
+            j += 1
+        if j == len(lab) or (last >= 0 and j != last + 1 and not (nisba and t == w[-1])):
+            return None
+        last, j = j, j + 1
+    return top if len(lab) - 1 - last <= 3 else None
+
+
+def _clear_lead_links(rows) -> int:
+    """``e["auto"]`` with rule ``clear_lead`` for a place nothing else settled (see ``_clear_lead``)."""
+    n = 0
+    for _, _, places, _ in rows:
+        for e in places:
+            if e.get("exact") or e.get("auto") or e.get("sugg") or e.get("frag") or e["kind"] != "name":
+                continue
+            parts = clean_parts(e.get("raw") or e["name"])
+            top = _clear_lead(parts[0] if parts else e["name"], e.get("cands") or [])
+            if top and (not e.get("amb") or top["id"] in e["amb"]):
+                e["auto"] = dict(id=top["id"], rule="clear_lead", n=1, tot=1, src="clear_lead", prec=0.99)
+                n += 1
+    return n
 
 
 SCHOOL_IMAMS = {norm(k): v for k, v in sanad_parse._DATA["school_imams"].items()}

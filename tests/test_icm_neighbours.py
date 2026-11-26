@@ -732,3 +732,18 @@ def test_a_name_marked_wording_by_hand_is_no_narrator_everywhere_or_in_its_books
         assert not run("حسن", "b2").get("frag")                                   # (in Ibn Abi Shayba it may be a real person)
     finally:
         identity.MANUAL_WORDING = old
+
+
+def test_clear_lead_takes_only_a_candidate_that_fits_word_for_word_and_is_far_ahead():
+    c = lambda label, cov=1.0, nxt=0.5: [dict(id="noor:1", label=label, cov=cov), dict(id="noor:2", label="شخص آخر", cov=nxt)]
+    ok = lambda w, lab, **k: identity._clear_lead(w, c(lab, **k)) is not None
+    assert ok("ابراهيم بن بسطام", "إبراهيم بن بسطام")
+    assert ok("عبد الكريم الجزري", "عبد الكريم بن مالك الجزري")           # a skipped father before the closing nisba
+    assert ok("احمد بن عامر", "أحمد بن عامر بن سليمان الطائي")             # more words only at the end
+    assert not ok("نصر بن منصور", "نصر بن الأصبغ بن منصور البغدادي")       # an ancestor skipped without a nisba
+    assert not ok("محمد بن أحمد بن عثمان", "محمد بن شاذان بن أحمد بن عثمان")
+    assert not ok("ابی سعید الازدی", "أبو سعيد")                           # a bare kunya
+    assert not ok("حارثه", "حارثة بن مضرب العبدي")                         # one word fits too many people
+    assert not ok("ابن سماعه بن مهران", "غير سماعة بن مهران")
+    assert not ok("ابراهيم بن بسطام", "إبراهيم بن بسطام", nxt=0.9)         # the next candidate is close
+    assert identity._clear_lead("ابراهيم بن بسطام", []) is None
