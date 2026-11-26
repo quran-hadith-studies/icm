@@ -687,6 +687,9 @@ def test_every_open_place_of_the_table_says_why_it_is_open():
                                                       el(3, "relative", [])])
     rows = cn.rows_of(dict(cards={}, chains=[ch]), {"w": 1})
     assert [(r[12], r[13]) for r in rows] == [("none", "open:no_candidate"), ("none", "open:one_candidate"), ("none", "open:ambiguous"), ("none", "open:relative")]
+    full = lambda cands: cn.OPEN_WHY(dict(kind="name", name="منصور بن جعفر بن ملاعب", clean="منصور بن جعفر بن ملاعب"), cands)
+    assert full([]) == "open:unlisted" and full([dict(id="kg:1", cov=0.6)]) == "open:unlisted"          # a full name nobody fits: a person to add
+    assert full([dict(id="kg:1", cov=1.0), dict(id="kg:2", cov=1.0)]) == "open:ambiguous"                # two men fit it: a choice to make
 
 
 def test_a_name_left_after_the_isnads_words_is_a_place_and_a_word_no_rule_reads_is_no_name_in_the_table():

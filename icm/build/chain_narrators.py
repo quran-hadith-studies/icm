@@ -9,7 +9,7 @@ processes, resumable) and writes the table ``chain_narrator`` into v02's ``hadit
            suggested  a suggestion, not a sure one: ``e["sugg"]`` (author_name, adj, …) or the name's best candidate when the name
                       matching is clear (``rule`` = ``default``, ``derived`` for «أبيه» read from the narrator before)
            none       nothing decided; ``cand`` / ``cand_tier`` hold the best candidate of the name matching, if any; ``rule`` says
-                      why it is open (``open:relative`` / ``open:no_candidate`` / ``open:one_candidate`` / ``open:ambiguous``)
+                      why it is open (``open:relative`` / ``open:unlisted`` / ``open:no_candidate`` / ``open:one_candidate`` / ``open:ambiguous``)
            anon       an unnamed narrator («رجل», «عدة من أصحابنا»)
            frag       no narrator: a sentence of commentary, a quoted work (``rule`` = wording / work / frag), a word the rules never read as
                       a name (``not_a_name``: «الله», a cut «أبو», «عليهم»)
@@ -66,12 +66,20 @@ def memoise() -> None:
         memo(m, f)
 
 
-def OPEN_WHY(e: dict, cands: list) -> str:
-    """Why a place is still open (``rule`` of a ``none`` row): ``open:relative`` (the person before him is not settled), ``open:no_candidate`` (no database has the
-    name: a person to create, or not a name), ``open:one_candidate`` (one weak match) or ``open:ambiguous`` (several persons carry the name, nothing in the
-    book, the author, the corpus or the neighbours tells which)."""
+UNLISTED_COV = 0.85                  # below this share of the written words, the nearest person of the databases is another man
+
+
+def OPEN_WHY(e: dict, cands: list, clean: Optional[str] = None) -> str:
+    """Why a place is still open (``rule`` of a ``none`` row): ``open:relative`` (the person before him is not settled), ``open:unlisted`` (a full
+    name, three words and more, that no person of the databases fits: a person to add, not a choice to make), ``open:no_candidate`` (no database
+    has the name, and it is short: a person to add, or not a name), ``open:one_candidate`` (one weak match) or ``open:ambiguous`` (several persons
+    carry the name, nothing in the book, the author, the corpus or the neighbours tells which)."""
+    from .. import names
     if e["kind"] == "relative":
         return "open:relative"
+    full = len(names.written_key(clean or e.get("clean") or e["name"] or "").split()) >= 3
+    if full and max((c.get("cov") or 0 for c in cands), default=0) < UNLISTED_COV:
+        return "open:unlisted"
     return "open:no_candidate" if not cands else "open:one_candidate" if len(cands) == 1 else "open:ambiguous"
 
 
@@ -119,7 +127,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                     tier, rule = "frag", "not_a_name"                    # a word the rules never read as a name («الله», a cut «أبو», «عليهم»)
                 else:
                     tier = "none"
-                    rule = OPEN_WHY(e, cands)
+                    rule = OPEN_WHY(e, cands, clean)
                     if cands:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
             flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint") if e.get(k)) or None
