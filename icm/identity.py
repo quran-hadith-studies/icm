@@ -650,9 +650,16 @@ def _form_cands(e: dict, core: str, trad: str) -> None:
 
 
 def _collector(e: dict, trad: str) -> None:
-    """The book's author. When ``icm.authors`` is sure who he is (name and death year agree with exactly one person) he is
-    exact; otherwise the name-matched candidates stay, except persons whose recorded death is years from the book author's."""
+    """The book's author. When ``icm.authors`` is sure who he is (name and death year agree with exactly one person, or a person read
+    it so by hand) he is exact; a hand link marked ``unsure`` is the middle level (``author_unsure``); otherwise the name-matched
+    candidates stay, except persons whose recorded death is years from the book author's."""
     got = authors.lookup(e["raw"], e.get("death")) or authors.lookup(e["name"], e.get("death"))
+    if got and got.get("unsure"):       # linked by hand by a reader who was not sure: the middle level (used, and waiting for approval)
+        ids = sorted(got["ids"], key=lambda i: not i.startswith("noor:" if trad == "shia" else "kg:"))
+        e["cands"] = [c for c in match(e["name"], trad, False, e.get("death"), True) if not authors.contradicts(c["id"], e.get("death"))]
+        e["auto"] = dict(id=ids[0], rule="author_unsure", n=1, tot=1, src="author_unsure", prec=AUTHOR_UNSURE_PREC)
+        _auto_candidate(e)
+        return
     if got:
         ids = sorted(got["ids"], key=lambda i: not i.startswith("noor:" if trad == "shia" else "kg:"))      # his own tradition's database first
         e["exact"] = ids[0]
@@ -725,7 +732,10 @@ AUTO_RULE_FA = dict(ctx3="همین نام با همان راوی پیش و پس 
                     name_adj="تقریباً همیشه همین راوی است (در هر دسته از کتاب‌ها) و در سندهای پایگاه کنار همسایه‌های این سند آمده")
 AUTO_SRC_FA["twin_fuzzy"] = "همین حدیث در منبعی دیگر از همین پروژه که راویانش پیوند خورده: نام‌های هم‌خوان (کوتاه‌شده) به همان ترتیب، کنار جایی دیگر که هم‌خوان است"
 AUTO_SRC_FA["imams"] = "پدرِ امام، از جدول امامان"
+AUTO_SRC_FA["author_unsure"] = ("گردآورنده‌ی کتاب با دست به این شخص رسانده شده، ولی با تردید: نام در فهرست کتاب‌ها کوتاه است یا سال وفاتش با پایگاه "
+                                "نمی‌خواند یا پایگاه سال وفات ندارد (data/author_overrides.json، «unsure»)")
 AUTO_SRC_FA["father"] = "پدرِ راوی پیشین: نامِ پدر در نام او و بیشترین بار استادِ او در سندهای پایگاه (با فاصله‌ی روشن از نامزد بعدی)"
+AUTHOR_UNSURE_PREC = 0.9            # not measured: a hand link the reader marked as not sure (data/author_overrides.json «unsure»)
 AUTHOR_WORDS_PREC = 0.94            # measured 107 of 113 (94.7%) with the death years ignored: with them it is better, this is the lower bound
 AUTHOR_NAME_PREC = 0.97             # measured: name only (death years ignored) gave the same person as name + death year in 110 of 110 authors (95% lower bound 97%)
 SUGG_FA = dict(author_words="همه‌ی واژه‌های نامِ گردآورنده در نامِ این شخص هست و سال وفاتش در پایگاه با کتاب سه سال فرق ندارد یا ثبت نشده؛ او تنها کسی است که می‌خواند",
@@ -1037,6 +1047,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _book_rules(rows)
     n_auto += _clear_lead_links(rows)                           # a name only one database person fits word for word
     n_auto += _neighbour_links(rows, trad, wk)
+    _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
     for ch, _, places, _ in rows:
         for e in places:
             _auto_candidate(e)
@@ -1119,13 +1130,14 @@ AUTO_SRC_FA["manual"] = "این نام را فهرستِ نام‌های ناش�
 AUTO_SRC_FA["manual_place"] = "این نام در این کتاب و در این جای سند (آغازِ سند، یا کنارِ همین نام) با دست به این شخص رسانده شده است: شیوه‌ی خودِ کتاب"
 
 
-def _manual_place(k: str, book, i: int, ks: List[str], late: bool = False) -> Optional[str]:
+def _manual_place(k: str, book, i: int, ks: List[str], late: bool = False, unsure: bool = False) -> Optional[str]:
     """The person a written name means at this place by the hand rules of ``manual_names.json`` «places»: in these books (any book when
     left out), as the chain's first name (``first``), after / before one of these written names (``prev`` / ``next``; "^" and "$" are the
     chain's ends). A rule marked ``late`` is a book's habit for a frequent bare name («محمد» opening a chain of al-Wafi): it is read
-    after the chains that carry ids had their say (family, twin, the name in company), for the places they left."""
+    after the chains that carry ids had their say (family, twin, the name in company), for the places they left. A rule marked
+    ``unsure`` (its reader was not sure) is read last of all, as a suggestion (``_manual_unsure``)."""
     for r in MANUAL_PLACES.get(k, ()):
-        if bool(r.get("late")) != late or ("books" in r and book not in r["books"]):
+        if bool(r.get("unsure")) != unsure or (not unsure and bool(r.get("late")) != late) or ("books" in r and book not in r["books"]):
             continue
         if r.get("first") and i:
             continue
@@ -1158,9 +1170,33 @@ def _manual_names(rows, late: bool = False) -> int:
                 continue
             i = MANUAL_NAMES.get(k)
             if isinstance(i, dict):                                    # {"id": …, "books": […]}: a name that means him in those books only
-                i = i["id"] if book in i["books"] else None
+                i = i["id"] if not i.get("unsure") and ("books" not in i or book in i["books"]) else None
             if i and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (not e.get("amb") or i in e["amb"]):
                 e["auto"] = dict(id=i, rule="manual", n=1, tot=1, src="manual", prec=0.97)
+                n += 1
+    return n
+
+
+MANUAL_UNSURE_PREC = 0.8            # not measured: what a reader who was not sure put on a name by hand
+SUGG_FA["manual_unsure"] = ("این نام با دست به این شخص رسانده شده، ولی خواننده مطمئن نبوده است (data/manual_names.json، «unsure»): "
+                            "پیشنهاد است، برای جایی که هیچ قاعده‌ی دیگری چیزی نگفته")
+
+
+def _manual_unsure(rows) -> int:
+    """The hand rules whose reader was not sure (``"unsure": true`` on a name or on a place rule of ``manual_names.json``): a suggestion
+    (rule ``manual_unsure``), and only for a place nothing else decided or suggested."""
+    n = 0
+    for ch, rec, places, ks in rows:
+        book = (rec or {}).get("book")
+        for j, (e, k) in enumerate(zip(places, ks)):
+            if e.get("exact") or e.get("auto") or e.get("sugg") or e.get("frag") or e["kind"] not in ("name", "relative"):
+                continue
+            i = _manual_place(k, book, j, ks, unsure=True) if k in MANUAL_PLACES else None
+            v = MANUAL_NAMES.get(k)
+            if not i and e["kind"] == "name" and isinstance(v, dict) and v.get("unsure") and ("books" not in v or book in v["books"]):
+                i = v["id"]
+            if i and (not e.get("amb") or i in e["amb"]):
+                e["sugg"] = dict(id=i, rule="manual_unsure", src="manual", prec=MANUAL_UNSURE_PREC)
                 n += 1
     return n
 

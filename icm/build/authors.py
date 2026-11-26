@@ -23,7 +23,9 @@ OpenITI's author list and muslimscholars.info; the last two have no ICM ids, the
 the database, a title in the name); each says what was checked, and it applies only to an author that is not already linked,
 unless it says ``"over": true`` (the check linked another man of the same name and year: «المزي» d. 742). An entry
 ``{"absent": true, "note": ...}`` says that no database holds the author (read by hand): his suggestions are dropped and the
-narrator wiki makes a person for him even when a database person carries the same words (``narwiki.authors``).
+narrator wiki makes a person for him even when a database person carries the same words (``narwiki.authors``). A link with
+``"unsure": true`` is one the reader was not sure of (the catalogue's name is short or its year is wrong, the database has no year):
+ICM gives the author place the middle level (rule ``author_unsure``, waiting for approval) instead of an exact id.
 An author whose catalogue entry has no death year can only be linked there (key «<author>|»).
 """
 from __future__ import annotations
@@ -280,7 +282,7 @@ def _overrides() -> Dict[str, dict]:
         if gone or not v.get("note"):
             print(f"override {k}: {'no such id ' + str(gone) if gone else 'no note'} - ignored", file=sys.stderr)
             continue
-        more = dict(over=bool(v.get("over")), absent=bool(v.get("absent")) and not ids)
+        more = dict(over=bool(v.get("over")), absent=bool(v.get("absent")) and not ids, unsure=bool(v.get("unsure")))
         if k.startswith("openiti:"):
             out[k] = dict(ids=ids, note=v["note"], **more)
         else:
@@ -291,11 +293,14 @@ def _overrides() -> Dict[str, dict]:
 
 def hand_link(rec: dict, h: Optional[dict]) -> None:
     """A decision made by hand on an author's record: his person (only when the check found none, or the entry says ``over``: the check
-    took another man of that name and year), or ``absent``: no database holds him, so the suggestions are dropped."""
+    took another man of that name and year), or ``absent``: no database holds him, so the suggestions are dropped. A link the reader
+    was not sure of says ``unsure``."""
     if not h:
         return
     if h["ids"] and (not rec["ids"] or h.get("over")):
         rec["ids"], rec["by"], rec["by_name"], rec["by_words"] = list(h["ids"]), "hand: " + h["note"], [], []
+        if h.get("unsure"):                                 # the reader was not sure: ICM's middle level (used, waiting for approval), not exact
+            rec["unsure"] = True
     elif h.get("absent") and not rec["ids"]:
         rec["absent"], rec["by_name"], rec["by_words"] = h["note"], [], []
 
@@ -312,6 +317,8 @@ def spread_aliases(res: Dict[str, dict], groups: List[List[str]]) -> int:
         for k in ks:
             if k in res and not res[k]["ids"]:
                 res[k].update(ids=list(res[src]["ids"]), by=f"alias of «{res[src]['author']}»", by_name=[], by_words=[])
+                if res[src].get("unsure"):
+                    res[k]["unsure"] = True
                 n += 1
     return n
 
@@ -381,8 +388,8 @@ def run(dst: str = OUT) -> None:
     cat = Counter(key_of(a, None) for a in bare)
     for key, h in hand.items():
         if key.endswith("|") and key not in res and not key.startswith("openiti:") and h["ids"]:
-            res[key] = dict(author=h["author"], death=None, n_books=cat.get(key, 0), ids=h["ids"], known=[], ambiguous={},
-                            by="hand: " + h["note"], by_name=[], by_words=[])
+            res[key] = dict(author=h["author"], death=None, n_books=cat.get(key, 0), ids=[], known=[], ambiguous={}, by=None, by_name=[], by_words=[])
+            hand_link(res[key], h)
     # ... or a group that joins him to the author's spellings that have a year (or says the year): the link the others have is his, and
     # when no database holds the author the narrator wiki makes one person of them all
     name = {key_of(a, None): a for a in bare}

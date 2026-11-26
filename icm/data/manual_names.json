@@ -1,5 +1,5 @@
 {
-"note": "Written names (identity names.written_key) that a person read through the list of the names the databases do not know (external/icm/unknown_names.csv, 2026-11-25) put on a database person. Used as the middle level (rule manual): the user approves. «names»: written name -> id, or {id, books} when it means him in those books only. «wording»: written names that are no narrator (true, or {books} for those books only); decided by agents reading the 1,000 most frequent open names on 2026-11-25 and checked against v02's settled places. 2026-11-26: 16 more, read by hand from a sample of the open:ambiguous places (one candidate clearly ahead, every written word in the candidate's name in order; two short names are scoped to their book).",
+"note": "Written names (identity names.written_key) that a person read through the list of the names the databases do not know (external/icm/unknown_names.csv, 2026-11-25) put on a database person. Used as the middle level (rule manual): the user approves. «names»: written name -> id, or {id, books} when it means him in those books only. «wording»: written names that are no narrator (true, or {books} for those books only); decided by agents reading the 1,000 most frequent open names on 2026-11-25 and checked against v02's settled places. 2026-11-26: 16 more, read by hand from a sample of the open:ambiguous places (one candidate clearly ahead, every written word in the candidate's name in order; two short names are scoped to their book). 2026-11-26 (later): the late authors cited as names where a narrator would stand (Ibn Abi al-Hadid, al-Bursi, al-Amidi, Ibn Abi Jumhur, al-Majlisi, al-Raghib) point to the persons the narrator wiki now holds for book authors (wiki:<token>). A name may be {id, unsure: true} (optionally with books): its reader was not sure, so it is only a suggestion (rule manual_unsure) for a place nothing else decided or suggested.",
 "names": {
 "ابو بكره نفيع بن الحارث": "kg:7928",
 "ثوبان مولي رسول الله": "kg:2055",
@@ -3115,7 +3115,65 @@
 ]
 },
 "ابن ميمون القداح": "noor:3649",
-"عمار الدهني": "noor:4262"
+"عمار الدهني": "noor:4262",
+"ابن ابو الحديد": "wiki:6eb05afa3ea4",
+"عبد الحميد بن ابو الحديد": "wiki:6eb05afa3ea4",
+"الامدي": {
+"id": "wiki:cbf450c530cb",
+"books": [
+"angel01406",
+"angel01407",
+"angel01508"
+]
+},
+"البرسي": "wiki:a5f05e072c11",
+"الشيخ البرسي": "wiki:a5f05e072c11",
+"الحافظ رجب البرسي": "wiki:a5f05e072c11",
+"الحافظ البرسي": "wiki:a5f05e072c11",
+"ابن ابو جمهور": "wiki:86fad776748f",
+"ابن ابو جمهور الاحسايي": "wiki:86fad776748f",
+"العلامه المجلسي": "wiki:9530bda8cff0",
+"المجلسي": "wiki:9530bda8cff0",
+"ابن نما": {
+"id": "wiki:2cc41109cfdb",
+"unsure": true
+},
+"الراغب": "wiki:4ff7363d78b8",
+"مسلم": {
+"id": "kg:7457",
+"books": [
+"rezwan34520",
+"rezwan36180"
+]
+},
+"ابو نعيم": {
+"id": "kg:9927",
+"books": [
+"rezwan36120"
+]
+},
+"سبط الطبرسي": "wiki:6b905d4b8e83",
+"الشريف ابو عبد الله": {
+"id": "kg:30049",
+"books": [
+"angel78392"
+]
+},
+"الشيخ ابو الفتوح الرازي": "kg:80654",
+"الشيخ ابو الفتوح": {
+"id": "kg:80654",
+"books": [
+"angel01406"
+]
+},
+"جعفر بن احمد القمي": {
+"id": "noor:2098",
+"unsure": true
+},
+"ابو العباس احمد بن ابراهيم الحسني": {
+"id": "kg:76260",
+"unsure": true
+}
 },
 "wording": {
 "الله": true,
@@ -5479,7 +5537,250 @@
 "الحسن"
 ],
 "why": "سند الغارات: الحسن عن إبراهيم (الثقفي المؤلف)"
+},
+{
+"name": "محمد",
+"id": "noor:5706",
+"books": [
+"dorar-AH03U-24-ABU-H-002",
+"rezwan12000"
+],
+"first": true,
+"why": "كتاب الطهور لأبي عبيد برواية أبي بكر محمد بن يحيى بن سليمان المروزي: «حدثنا محمد قال أخبرنا أبو عبيد»، وزياداته عن القواريري وخلف بن هشام (ليس في الـKG، وهو في نور)"
+},
+{
+"name": "ابن نما",
+"id": "noor:36831",
+"books": [
+"angel01406",
+"angel01407"
+],
+"next": [
+"محمد بن ادريس",
+"ابن ادريس"
+],
+"why": "في الإجازات: «سديد الدين عن ابن نما عن محمد بن إدريس» هو نجيب الدين محمد بن جعفر بن نما (ت 645)، لا ابنه صاحب مثير الأحزان"
+},
+{
+"name": "مسلم",
+"id": "noor:9129",
+"books": [
+"angel01407",
+"angel00978"
+],
+"first": true,
+"unsure": true,
+"why": "«روى مسلم في صحيحه عن ابن مسعود»: صاحب الصحيح حين يبدأ به السند في البحار (ليس مؤكداً: «مسلم» قد يكون غيره)"
+},
+{
+"name": "احمد",
+"id": "kg:488",
+"books": [
+"rezwan34520",
+"rezwan36180"
+],
+"prev": [
+"مسلم",
+"البخاري",
+"الترمذي",
+"ابو داود",
+"النسايي",
+"ابن ماجه",
+"مالك"
+],
+"why": "كتب التخريج: «رواه مسلم وأحمد والترمذي»: أحمد بن حنبل بين أصحاب الكتب"
+},
+{
+"name": "احمد",
+"id": "kg:488",
+"books": [
+"rezwan34520",
+"rezwan36180"
+],
+"next": [
+"مسلم",
+"البخاري",
+"الترمذي",
+"ابو داود",
+"النسايي",
+"ابن ماجه",
+"مالك"
+],
+"why": "كتب التخريج: «رواه أحمد والترمذي»: أحمد بن حنبل قبل أصحاب الكتب"
+},
+{
+"name": "محمد",
+"id": "noor:2512",
+"books": [
+"angel23671"
+],
+"first": true,
+"next": [
+"$"
+],
+"why": "مطلع الصباحتين: «قال محمد صلى الله عليه وآله» هو النبي"
+},
+{
+"name": "احمد",
+"id": "noor:660",
+"books": [
+"angel01361"
+],
+"next": [
+"السراد",
+"البزنطي"
+],
+"unsure": true,
+"why": "الوافي: «أحمد عن السراد / البزنطي»: الأغلب أحمد بن محمد بن عيسى (وقد يكون البرقي)"
+},
+{
+"name": "محمد",
+"id": "noor:5633",
+"books": [
+"angel01361"
+],
+"prev": [
+"العلاء",
+"العلا",
+"الخراز",
+"حريز",
+"عاصم بن حميد",
+"ربعي",
+"ابن اذينه"
+],
+"next": [
+"$"
+],
+"late": true,
+"why": "الوافي: «العلاء / الخراز / حريز عن محمد قال»: محمد بن مسلم آخر السند"
+},
+{
+"name": "محمد",
+"id": "kg:30049",
+"books": [
+"angel58089"
+],
+"first": true,
+"why": "فضل الكوفة: «أخبرنا محمد قال أنا محمد بن عبد الله الجعفي»: المؤلف أبو عبد الله محمد بن علي العلوي في أول سند كتابه"
+},
+{
+"name": "محمد",
+"id": "kg:30296",
+"books": [
+"rezwan20050"
+],
+"first": true,
+"why": "مصنفات ابن البختري: «حدثنا محمد قال حدثنا أحمد بن الخليل البرجلاني»: المؤلف محمد بن عمرو بن البختري الرزاز"
+},
+{
+"name": "محمد",
+"id": "kg:31063",
+"books": [
+"rezwan20120"
+],
+"first": true,
+"why": "مصنفات أبي العباس الأصم: «حدثنا محمد حدثنا محمد بن إسحاق الصغاني / العباس الدوري»: محمد بن يعقوب الأصم"
+},
+{
+"name": "احمد بن الحسين",
+"id": "kg:9624",
+"books": [
+"angel02492"
+],
+"first": true,
+"why": "مناقب الخوارزمي: «عن أحمد بن الحسين هذا أخبرنا أبو عبد الله الحافظ»: البيهقي"
+},
+{
+"name": "الحسن",
+"id": "noor:1088",
+"books": [
+"angel01407",
+"angel00978"
+],
+"prev": [
+"القاسم بن يحيي"
+],
+"why": "«القاسم بن يحيى عن جده الحسن بن راشد عن أبي بصير»"
+},
+{
+"name": "عطا ء",
+"id": "kg:5625",
+"books": [
+"rezwan12600",
+"rezwan12610",
+"rezwan12620",
+"rezwan12630",
+"rezwan12640",
+"rezwan12650",
+"rezwan12660",
+"rezwan12670",
+"sunnah-AH03U-35-IAS-H-001"
+],
+"next": [
+"$"
+],
+"why": "مصنف ابن أبي شيبة: «ابن جريج / حجاج / عبد الملك عن عطاء» آخر السند: عطاء بن أبي رباح"
+},
+{
+"name": "حماد",
+"id": "kg:2483",
+"books": [
+"rezwan12600",
+"rezwan12610",
+"rezwan12620",
+"rezwan12630",
+"rezwan12640",
+"rezwan12650",
+"rezwan12660",
+"rezwan12670",
+"sunnah-AH03U-35-IAS-H-001"
+],
+"next": [
+"$"
+],
+"late": true,
+"why": "مصنف ابن أبي شيبة: «الحكم / مغيرة / شعبة عن حماد» آخر السند: حماد بن أبي سليمان"
+},
+{
+"name": "شريح",
+"id": "kg:3783",
+"books": [
+"rezwan12600",
+"rezwan12610",
+"rezwan12620",
+"rezwan12630",
+"rezwan12640",
+"rezwan12650",
+"rezwan12660",
+"rezwan12670",
+"sunnah-AH03U-35-IAS-H-001"
+],
+"next": [
+"$"
+],
+"late": true,
+"why": "مصنف ابن أبي شيبة: «الشعبي / ابن سيرين عن شريح» آخر السند: شريح القاضي"
+},
+{
+"name": "هشام",
+"id": "kg:8055",
+"books": [
+"rezwan12600",
+"rezwan12610",
+"rezwan12620",
+"rezwan12630",
+"rezwan12640",
+"rezwan12650",
+"rezwan12660",
+"rezwan12670",
+"sunnah-AH03U-35-IAS-H-001"
+],
+"next": [
+"ابيه"
+],
+"late": true,
+"why": "مصنف ابن أبي شيبة: «وكيع / أبو أسامة عن هشام عن أبيه»: هشام بن عروة"
 }
 ],
-"places_note": "«places»: a written name that means a person only at a place of a book's chains, read by hand on 2026-11-26 from the largest groups of open places (name, book, the names before and after, checked against the persons the settled chains hold between the same neighbours). Fields: name (written key), id, books (left out: any book), first (the chain's first name), prev / next (the written name before / after; \"^\" and \"$\" are the chain's ends), late (read after the chains with ids had their say), why (the book's habit, in Arabic). Rule manual_place, the middle level. They cover the transmitters who open the chains of a book («حدثنا عبد الله» of Ibn Abi al-Dunya's books, «حدثني يحيى عن مالك» of the Muwatta), the chain of the Ja'fariyyat, and the short names of al-Wafi and Bihar al-anwar."
+"places_note": "«places»: a written name that means a person only at a place of a book's chains, read by hand on 2026-11-26 from the largest groups of open places (name, book, the names before and after, checked against the persons the settled chains hold between the same neighbours). Fields: name (written key), id, books (left out: any book), first (the chain's first name), prev / next (the written name before / after; \"^\" and \"$\" are the chain's ends), late (read after the chains with ids had their say), why (the book's habit, in Arabic). Rule manual_place, the middle level. They cover the transmitters who open the chains of a book («حدثنا عبد الله» of Ibn Abi al-Dunya's books, «حدثني يحيى عن مالك» of the Muwatta), the chain of the Ja'fariyyat, and the short names of al-Wafi and Bihar al-anwar. A rule may say \"unsure\": true: read last of all, as a suggestion (manual_unsure)."
 }

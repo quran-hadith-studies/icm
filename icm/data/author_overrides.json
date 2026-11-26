@@ -1,5 +1,5 @@
 {
-  "_comment": "Authors linked to a narrator-database person by hand, for the cases the automatic name+death check cannot decide (the person has no death year in Noor, or a wrong one, or a title like «السيد» in the name). Key: an OpenITI author id (applies to every spelling of that author the catalogues use) or \"<author as catalogued>|<death year>\". Every entry says in `note` what was checked; build/authors.py ignores an entry without a note or with an id that does not exist.",
+  "_comment": "Authors linked to a narrator-database person by hand, for the cases the automatic name+death check cannot decide (the person has no death year in Noor, or a wrong one, or a title like «السيد» in the name). Key: an OpenITI author id (applies to every spelling of that author the catalogues use) or \"<author as catalogued>|<death year>\". Every entry says in `note` what was checked; build/authors.py ignores an entry without a note or with an id that does not exist. `\"unsure\": true`: the reader was not sure (a short catalogue name, a wrong year, no year in the database); ICM then gives the author place the middle level (waiting for approval), not an exact id. `\"over\": true`: replaces the automatic link (another man of the same name and year). `{\"absent\": true}`: no database holds the author; the narrator wiki makes his person.",
   "openiti:0460ShaykhTusi": {
     "noor": 5102,
     "note": "Noor 5102 is exactly «محمد بن الحسن بن علي الطوسي»; its only death year (525, from a KG link) is wrong, al-Tusi died 460"
@@ -198,7 +198,8 @@
   },
   "ابن رازی، جعفر بن احمد|": {
     "noor": 2098,
-    "note": "Noor 2098 «جعفر بن علي بن أحمد الفقيه القمي», no death year in Noor; read by hand 2026-11-26 from the books' open author places (the catalogue's «ابن رازی، جعفر بن احمد», no year)"
+    "note": "Noor 2098 «جعفر بن علي بن أحمد الفقيه القمي», no death year in Noor; read by hand 2026-11-26 from the books' open author places (the catalogue's «ابن رازی، جعفر بن احمد», no year)",
+    "unsure": true
   },
   "عبد الرحمن بن أحمد الحنبلي البغدادي الدمشقي|795": {
     "kg": 67312,
@@ -402,7 +403,8 @@
   },
   "حسنی، احمد بن ابراهیم|353": {
     "kg": 76260,
-    "note": "KG 76260 «أحمد بن إبراهيم» (أحمد بن إبراهيم الحسني), no death year in the KG; read by hand 2026-11-26 from the books' open author places (the catalogue's «حسنی، احمد بن ابراهیم», d. 353)"
+    "note": "KG 76260 «أحمد بن إبراهيم» (أحمد بن إبراهيم الحسني), no death year in the KG; read by hand 2026-11-26 from the books' open author places (the catalogue's «حسنی، احمد بن ابراهیم», d. 353)",
+    "unsure": true
   },
   "کوفی اهوازی، حسین بن سعید|": {
     "noor": 1314,
@@ -438,7 +440,8 @@
   },
   "ابن‌مشهدی، محمد بن جعفر|610": {
     "noor": 5192,
-    "note": "Noor 5192 «محمد بن المشهدي», no death year in Noor; read by hand 2026-11-26 from the books' open author places (the catalogue's «ابن‌مشهدی، محمد بن جعفر», d. 610)"
+    "note": "Noor 5192 «محمد بن المشهدي», no death year in Noor; read by hand 2026-11-26 from the books' open author places (the catalogue's «ابن‌مشهدی، محمد بن جعفر», d. 610)",
+    "unsure": true
   },
   "عبد الملك الخركوشي النيسابوري|406": {
     "kg": 44988,
@@ -446,7 +449,8 @@
   },
   "الإمام أبو العباس الحسني|353": {
     "kg": 76260,
-    "note": "KG 76260 «أحمد بن إبراهيم» (أحمد بن إبراهيم الحسني), no death year in the KG; read by hand 2026-11-26 from the books' open author places (the catalogue's «الإمام أبو العباس الحسني», d. 353)"
+    "note": "KG 76260 «أحمد بن إبراهيم» (أحمد بن إبراهيم الحسني), no death year in the KG; read by hand 2026-11-26 from the books' open author places (the catalogue's «الإمام أبو العباس الحسني», d. 353)",
+    "unsure": true
   },
   "عبدالرحيم بن الحسين العراقي|806": {
     "kg": 67427,
@@ -819,7 +823,8 @@
   },
   "أبو مسعود محمد بن إبراهيم الدمشقي|842": {
     "kg": 11806,
-    "note": "KG 11806 «إبراهيم بن محمد بن عبيد» (إبراهيم بن محمد الدمشقي), d. 401; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو مسعود محمد بن إبراهيم الدمشقي», d. 842); Abu Mas'ud Ibrahim b. Muhammad b. 'Ubayd al-Dimashqi (d. 401), whose answers on Sahih Muslim the book is; the catalogue's year and order of names are wrong"
+    "note": "KG 11806 «إبراهيم بن محمد بن عبيد» (إبراهيم بن محمد الدمشقي), d. 401; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو مسعود محمد بن إبراهيم الدمشقي», d. 842); Abu Mas'ud Ibrahim b. Muhammad b. 'Ubayd al-Dimashqi (d. 401), whose answers on Sahih Muslim the book is; the catalogue's year and order of names are wrong",
+    "unsure": true
   },
   "سليمان بن أحمد بن أيوب، أبو القاسم الطبراني ‏|360": {
     "kg": 18570,
@@ -909,7 +914,8 @@
   },
   "محمد بن يعلي بن عامر الضبي|168": {
     "kg": 32029,
-    "note": "KG 32029 «مفضل بن محمد بن يعلى بن عامر بن سالم بن أبي سلمى» (المفضل بن محمد الضبي), d. 168; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن يعلي بن عامر الضبي», d. 168); al-Mufaddal b. Muhammad b. Ya'la al-Dabbi (Amthal al-'Arab); the catalogue drops his own name"
+    "note": "KG 32029 «مفضل بن محمد بن يعلى بن عامر بن سالم بن أبي سلمى» (المفضل بن محمد الضبي), d. 168; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن يعلي بن عامر الضبي», d. 168); al-Mufaddal b. Muhammad b. Ya'la al-Dabbi (Amthal al-'Arab); the catalogue drops his own name",
+    "unsure": true
   },
   "القاضي أبي يوسف يعقوب بن ابراهيم|183": {
     "kg": 34174,
@@ -961,7 +967,8 @@
   },
   "علي بن عمرو النقاش|414": {
     "kg": 30153,
-    "note": "KG 30153 «محمد بن علي بن عمرو بن مهدي» (محمد بن علي الأصبهاني), d. 414; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «علي بن عمرو النقاش», d. 414); Abu Sa'id Muhammad b. Ali b. 'Amr al-Naqqash; the catalogue gives his father's names"
+    "note": "KG 30153 «محمد بن علي بن عمرو بن مهدي» (محمد بن علي الأصبهاني), d. 414; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «علي بن عمرو النقاش», d. 414); Abu Sa'id Muhammad b. Ali b. 'Amr al-Naqqash; the catalogue gives his father's names",
+    "unsure": true
   },
   "عمر بن الحاجب الأميني|630": {
     "kg": 52181,
@@ -997,7 +1004,8 @@
   },
   "أبو جهم البغدادي|228": {
     "kg": 23743,
-    "note": "KG 23743 «علاء بن موسى بن عطية» (العلاء بن موسى الباهلي), d. 227; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو جهم البغدادي», d. 228); Abu al-Jahm al-'Ala' b. Musa al-Bahili"
+    "note": "KG 23743 «علاء بن موسى بن عطية» (العلاء بن موسى الباهلي), d. 227; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو جهم البغدادي», d. 228); Abu al-Jahm al-'Ala' b. Musa al-Bahili",
+    "unsure": true
   },
   "محمد بن سليمان لوين المصيصي|246": {
     "noor": 5345,
@@ -1014,7 +1022,8 @@
   },
   "أحمد الخراز البغدادي|286": {
     "kg": 10096,
-    "note": "KG 10096 «أحمد بن عيسى» (أحمد بن عيسى الخراز), d. 277; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أحمد الخراز البغدادي», d. 286); Abu Sa'id Ahmad b. Isa al-Kharraz"
+    "note": "KG 10096 «أحمد بن عيسى» (أحمد بن عيسى الخراز), d. 277; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أحمد الخراز البغدادي», d. 286); Abu Sa'id Ahmad b. Isa al-Kharraz",
+    "unsure": true
   },
   "ابن وضاح المرواني|287": {
     "kg": 30939,
@@ -1109,7 +1118,8 @@
   },
   "محمد بن جعفر المشهدي|550": {
     "noor": 5192,
-    "note": "Noor 5192 «محمد بن المشهدي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن جعفر المشهدي», d. 550); as the other spelling of Ibn al-Mashhadi (less certain: Noor has only «محمد بن المشهدي»)"
+    "note": "Noor 5192 «محمد بن المشهدي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن جعفر المشهدي», d. 550); as the other spelling of Ibn al-Mashhadi (less certain: Noor has only «محمد بن المشهدي»)",
+    "unsure": true
   },
   "مجد الدين أبو السعادات ابن الأثير|606": {
     "kg": 63455,
@@ -1150,7 +1160,8 @@
   },
   "أبو بكر الدينوري|333": {
     "kg": 10582,
-    "note": "KG 10582 «أحمد بن مروان بن محمد بن مالك» (أحمد بن مروان الدينوري), d. 333; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو بكر الدينوري», d. 333); Ahmad b. Marwan, author of al-Mujalasa"
+    "note": "KG 10582 «أحمد بن مروان بن محمد بن مالك» (أحمد بن مروان الدينوري), d. 333; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو بكر الدينوري», d. 333); Ahmad b. Marwan, author of al-Mujalasa",
+    "unsure": true
   },
   "حمزة بن يوسف السهمي|345": {
     "kg": 15878,
@@ -1239,16 +1250,19 @@
   "الحسن بن نصر الطوسي|514": {
     "noor": 1177,
     "kg": 15008,
-    "note": "KG 15008 «حسن بن علي بن نصر بن منصور» (الحسن بن علي الخراساني), d. 308; Noor 1177 «الحسن بن علي بن نصر بن منصور الطوسي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الحسن بن نصر الطوسي», d. 514); al-Hasan b. Ali b. Nasr al-Tusi (d. 312), author of Mukhtasar al-Ahkam; the catalogue's year is wrong"
+    "note": "KG 15008 «حسن بن علي بن نصر بن منصور» (الحسن بن علي الخراساني), d. 308; Noor 1177 «الحسن بن علي بن نصر بن منصور الطوسي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الحسن بن نصر الطوسي», d. 514); al-Hasan b. Ali b. Nasr al-Tusi (d. 312), author of Mukhtasar al-Ahkam; the catalogue's year is wrong",
+    "unsure": true
   },
   "الطوسي|312": {
     "noor": 1177,
     "kg": 15008,
-    "note": "KG 15008 «حسن بن علي بن نصر بن منصور» (الحسن بن علي الخراساني), d. 308; Noor 1177 «الحسن بن علي بن نصر بن منصور الطوسي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الطوسي», d. 312); al-Hasan b. Ali b. Nasr al-Tusi"
+    "note": "KG 15008 «حسن بن علي بن نصر بن منصور» (الحسن بن علي الخراساني), d. 308; Noor 1177 «الحسن بن علي بن نصر بن منصور الطوسي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الطوسي», d. 312); al-Hasan b. Ali b. Nasr al-Tusi",
+    "unsure": true
   },
   "الكاتب البغدادي|322": {
     "noor": 4997,
-    "note": "Noor 4997 «محمد بن أحمد بن محمد بن أبي الثلج»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الكاتب البغدادي», d. 322); Tarikh al-A'imma is Ibn Abi al-Thalj's"
+    "note": "Noor 4997 «محمد بن أحمد بن محمد بن أبي الثلج»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الكاتب البغدادي», d. 322); Tarikh al-A'imma is Ibn Abi al-Thalj's",
+    "unsure": true
   },
   "أحمد بن علي الخطيب البغدادي|230": {
     "noor": 33724,
@@ -1296,7 +1310,8 @@
   "محمد بن الحسن الفريابي|301": {
     "noor": 2119,
     "kg": 13810,
-    "note": "KG 13810 «جعفر بن محمد بن الحسن بن المستفاض» (جعفر بن محمد الفريابي), d. 301; Noor 2119 «جعفر بن محمد بن الحسن بن المستفاض الفريابي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن الحسن الفريابي», d. 301); Ja'far b. Muhammad b. al-Hasan al-Firyabi; the catalogue drops his own name"
+    "note": "KG 13810 «جعفر بن محمد بن الحسن بن المستفاض» (جعفر بن محمد الفريابي), d. 301; Noor 2119 «جعفر بن محمد بن الحسن بن المستفاض الفريابي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن الحسن الفريابي», d. 301); Ja'far b. Muhammad b. al-Hasan al-Firyabi; the catalogue drops his own name",
+    "unsure": true
   },
   "طبری، محمد بن جریر|326": {
     "noor": 24692,
@@ -1361,7 +1376,8 @@
   },
   "القيرواني|389": {
     "kg": 63560,
-    "note": "KG 63560 «عبد الله بن محمد» (عبد الله بن أبي زيد القيرواني), d. 389; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «القيرواني», d. 389); Ibn Abi Zayd"
+    "note": "KG 63560 «عبد الله بن محمد» (عبد الله بن أبي زيد القيرواني), d. 389; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «القيرواني», d. 389); Ibn Abi Zayd",
+    "unsure": true
   },
   "ابو العباس المستغفري|432": {
     "noor": 48191,
@@ -1387,7 +1403,8 @@
   },
   "محمد بن إسحاق الخراساني|313": {
     "kg": 28615,
-    "note": "KG 28615 «محمد بن إسحاق بن إبراهيم بن مهران بن عبد الله» (محمد بن إسحاق السراج), d. 313; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن إسحاق الخراساني», d. 313); al-Sarraj"
+    "note": "KG 28615 «محمد بن إسحاق بن إبراهيم بن مهران بن عبد الله» (محمد بن إسحاق السراج), d. 313; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن إسحاق الخراساني», d. 313); al-Sarraj",
+    "unsure": true
   },
   "عبد بن حميد|249": {
     "kg": 4232,
@@ -1421,7 +1438,8 @@
   },
   "يحيى بن سلام|240": {
     "kg": 33719,
-    "note": "KG 33719 «يحيى بن سلام بن أبي ثعلبة» (يحيى بن سلام التميمي), d. 200; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «يحيى بن سلام», d. 240)"
+    "note": "KG 33719 «يحيى بن سلام بن أبي ثعلبة» (يحيى بن سلام التميمي), d. 200; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «يحيى بن سلام», d. 240)",
+    "unsure": true
   },
   "أبو الفرج الأصفهاني|360": {
     "noor": 23905,
@@ -1439,7 +1457,8 @@
   },
   "عبد الوهاب الشعراني|973": {
     "kg": 61644,
-    "note": "KG 61644 «عبد الوهاب» (عبد الوهاب الشعراني), no death year in the KG; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «عبد الوهاب الشعراني», d. 973); less certain: the KG has only the name «عبد الوهاب الشعراني» and one narration"
+    "note": "KG 61644 «عبد الوهاب» (عبد الوهاب الشعراني), no death year in the KG; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «عبد الوهاب الشعراني», d. 973); less certain: the KG has only the name «عبد الوهاب الشعراني» and one narration",
+    "unsure": true
   },
   "داود بن سليمان الغازي|203": {
     "kg": 16663,
@@ -1496,11 +1515,13 @@
   },
   "أبو القاسم الكوفي|352": {
     "noor": 3930,
-    "note": "Noor 3930 «علي بن أحمد أبو القاسم الخديجي الكوفي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو القاسم الكوفي», d. 352); Ali b. Ahmad Abu al-Qasim al-Kufi"
+    "note": "Noor 3930 «علي بن أحمد أبو القاسم الخديجي الكوفي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «أبو القاسم الكوفي», d. 352); Ali b. Ahmad Abu al-Qasim al-Kufi",
+    "unsure": true
   },
   "ابو القاسم الكوفي|302": {
     "noor": 3930,
-    "note": "Noor 3930 «علي بن أحمد أبو القاسم الخديجي الكوفي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «ابو القاسم الكوفي», d. 302); Ali b. Ahmad Abu al-Qasim al-Kufi (d. 352)"
+    "note": "Noor 3930 «علي بن أحمد أبو القاسم الخديجي الكوفي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «ابو القاسم الكوفي», d. 302); Ali b. Ahmad Abu al-Qasim al-Kufi (d. 352)",
+    "unsure": true
   },
   "أحمد بن علي الطبرسي|620": {
     "noor": 562,
@@ -1566,7 +1587,8 @@
   },
   "محمد بن يوسف الكندي|350": {
     "kg": 45108,
-    "note": "KG 45108 «محمد بن يوسف بن يعقوب بن حفص بن يوسف بن نصير» (محمد بن يوسف الكندي), d. 358; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن يوسف الكندي», d. 350); the KG gives 358 for his death"
+    "note": "KG 45108 «محمد بن يوسف بن يعقوب بن حفص بن يوسف بن نصير» (محمد بن يوسف الكندي), d. 358; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «محمد بن يوسف الكندي», d. 350); the KG gives 358 for his death",
+    "unsure": true
   },
   "المزي|742": {
     "kg": 51027,
@@ -1744,7 +1766,8 @@
   },
   "ابن مشهدی، محمد بن جعفر|610": {
     "noor": 5192,
-    "note": "Noor 5192 «محمد بن المشهدي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «ابن مشهدی، محمد بن جعفر», d. 610); as the other spelling of Ibn al-Mashhadi (less certain: Noor has only «محمد بن المشهدي»)"
+    "note": "Noor 5192 «محمد بن المشهدي»; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «ابن مشهدی، محمد بن جعفر», d. 610); as the other spelling of Ibn al-Mashhadi (less certain: Noor has only «محمد بن المشهدي»)",
+    "unsure": true
   },
   "أبو إسحاق الفزاري|196": {
     "noor": 156,
@@ -1757,7 +1780,8 @@
   },
   "القرشي المصري|257": {
     "kg": 4422,
-    "note": "KG 4422 «عبد الرحمن بن عبد الله بن عبد الحكم بن أعين بن ليث» (عبد الرحمن بن عبد الله المصري), d. 257; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «القرشي المصري», d. 257); Ibn Abd al-Hakam, author of Futuh Misr"
+    "note": "KG 4422 «عبد الرحمن بن عبد الله بن عبد الحكم بن أعين بن ليث» (عبد الرحمن بن عبد الله المصري), d. 257; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «القرشي المصري», d. 257); Ibn Abd al-Hakam, author of Futuh Misr",
+    "unsure": true
   },
   "أحمد بن يحيى البلاذري|279": {
     "kg": 10726,
@@ -1769,7 +1793,8 @@
   },
   "الحسن بن عبد الله بن سهل العسكري|382": {
     "kg": 67507,
-    "note": "KG 67507 «حسن بن عبد الله بن سهل بن سعيد بن يحيى بن مهران» (الحسن بن عبد الله العسكري), d. 395; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الحسن بن عبد الله بن سهل العسكري», d. 382); Abu Hilal al-'Askari (al-Hasan b. Abdullah b. Sahl); the catalogue's year is Abu Ahmad al-'Askari's"
+    "note": "KG 67507 «حسن بن عبد الله بن سهل بن سعيد بن يحيى بن مهران» (الحسن بن عبد الله العسكري), d. 395; read by hand 2026-11-26 while checking the authors planned for the narrator wiki against the databases (the catalogue's «الحسن بن عبد الله بن سهل العسكري», d. 382); Abu Hilal al-'Askari (al-Hasan b. Abdullah b. Sahl); the catalogue's year is Abu Ahmad al-'Askari's",
+    "unsure": true
   },
   "عمر بن بدر الموصلي|307": {
     "kg": 67745,
@@ -1786,5 +1811,15 @@
   "الشيخ محمد الشعيري السبزواري|650": {
     "absent": true,
     "note": "no person of Noor or the KG is this author (their persons with these words are other men); read by hand 2026-11-26 (the catalogue's «الشيخ محمد الشعيري السبزواري», d. 650)"
+  },
+  "الشيخ محمد جعفر الكتاني|1345": {
+    "kg": 70558,
+    "unsure": true,
+    "note": "KG 70558 «محمد بن جعفر» (محمد بن جعفر الكتاني), no death year in the KG and one narration; the only al-Kattani of that name; read by hand 2026-11-26, not sure"
+  },
+  "الربيع بن حبيب|103": {
+    "kg": 1402,
+    "unsure": true,
+    "note": "KG 1402 «ربيع بن حبيب بن عمرو» (الربيع بن حبيب البصري), no death year in the KG; the Ibadi al-Rabi' b. Habib b. 'Amr al-Farahidi; the catalogue's year 103 is wrong and gives no title; read by hand 2026-11-26, not sure"
   }
 }

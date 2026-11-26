@@ -218,6 +218,25 @@ def test_a_hand_link_fills_an_open_author_replaces_a_link_only_when_it_says_so_a
     hand_link(r, dict(ids=[], note="x", over=False, absent=True))
     assert r["ids"] == ["kg:1"] and "absent" not in r      # the check found him after all
     hand_link(r, None)
+    r = rec()
+    hand_link(r, dict(h, unsure=True))                      # the reader was not sure: the table says so
+    assert r["ids"] == ["kg:51027"] and r["unsure"] is True
+
+
+def test_an_author_linked_by_hand_without_being_sure_is_the_middle_level_not_exact(monkeypatch):
+    from icm import identity
+    table = {authors.key_of("عبد الوهاب الشعراني", 973): dict(author="عبد الوهاب الشعراني", death=973, ids=["kg:61644"], by="hand: only the name", unsure=True),
+             authors.key_of("الطبراني", 360): dict(author="الطبراني", death=360, ids=["kg:18570"], by="name+death")}
+    monkeypatch.setattr(authors, "_table", table)
+    monkeypatch.setattr(identity, "match", lambda *a, **k: [])
+    monkeypatch.setattr(identity, "_label", lambda pid: pid)
+    e = dict(raw="عبد الوهاب الشعراني", name="عبد الوهاب الشعراني", death=973, cands=[], kind="collector", role="collector")
+    identity._collector(e, "sunni")
+    assert not e.get("exact") and e["auto"]["id"] == "kg:61644" and e["auto"]["rule"] == "author_unsure"
+    assert e["cands"][0]["id"] == "kg:61644" and e["cands"][0]["tier"] == "auto" and "تردید" in e["cands"][0]["reason"]
+    e = dict(raw="الطبراني", name="الطبراني", death=360, cands=[], kind="collector", role="collector")
+    identity._collector(e, "sunni")
+    assert e["exact"] == "kg:18570" and not e.get("auto")
 
 
 def test_a_hand_group_may_say_the_year_an_author_died(tmp_path):

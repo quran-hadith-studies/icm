@@ -795,7 +795,7 @@ def test_the_shipped_hand_rules_for_places_are_well_formed():
     rs = [r for v in identity.MANUAL_PLACES.values() for r in v]
     assert len(rs) > 90
     for r in rs:
-        assert set(r) <= {"name", "id", "books", "first", "prev", "next", "late", "why"} and r["id"].split(":")[0] in ("noor", "kg")
+        assert set(r) <= {"name", "id", "books", "first", "prev", "next", "late", "unsure", "why"} and r["id"].split(":")[0] in ("noor", "kg")
         assert r["name"] == identity.names.written_key(r["name"]) and r.get("books"), r     # the key as the table writes it; every rule names its books
         assert all(isinstance(x, str) and x for f in ("prev", "next", "books") for x in r.get(f, []))
     assert identity._manual_place("محمد", "angel24421", 0, ["محمد", "احمد بن عيسي"]) == "noor:9114"     # the Amali of Ahmad b. Isa: al-Muradi
@@ -803,6 +803,34 @@ def test_the_shipped_hand_rules_for_places_are_well_formed():
     assert identity._manual_place("موسي", "hadithai-072", 1, ["محمد", "موسي", "ابو"]) == "noor:5920"      # the Ja'fariyyat
     assert identity._manual_place("محمد", "angel01361", 0, ["محمد", "احمد"]) is None                    # al-Wafi's «محمد» is a late rule
     assert identity._manual_place("محمد", "angel01361", 0, ["محمد", "احمد"], late=True) == "noor:5698"
+
+
+def test_a_hand_rule_whose_reader_was_not_sure_is_only_a_suggestion_for_a_place_nothing_else_decided():
+    oldn, oldp = identity.MANUAL_NAMES, identity.MANUAL_PLACES
+    identity.MANUAL_NAMES = {"المجلسي": dict(id="wiki:aa", unsure=True), "ابن نما": dict(id="wiki:bb", unsure=True, books=["b1"]), "البرسي": "wiki:cc"}
+    identity.MANUAL_PLACES = {"محمد": [dict(name="محمد", id="noor:7", books=["b1"], first=True, unsure=True)]}
+    try:
+        def run(ks, book="b1", **first):
+            pl = [_place(k) for k in ks]
+            pl[0].update(first)
+            row = [(dict(wid="w", elems=pl), dict(book=book), pl, list(ks))]
+            assert identity._manual_names(row) + identity._manual_names(row, late=True) == sum(1 for k in ks if k == "البرسي")
+            return pl, identity._manual_unsure(row)
+        pl, n = run(["محمد", "المجلسي", "ابن نما", "البرسي"])
+        assert n == 3 and [e.get("sugg", {}).get("id") for e in pl] == ["noor:7", "wiki:aa", "wiki:bb", None]
+        assert all(e["sugg"]["rule"] == "manual_unsure" and not e.get("auto") for e in pl[:3]) and pl[3]["auto"]["id"] == "wiki:cc"
+        pl, n = run(["محمد", "ابن نما"], book="b2")                    # other books: the rules say nothing
+        assert n == 0 and not any(e.get("sugg") for e in pl)
+        pl, n = run(["محمد", "المجلسي"], sugg=dict(id="noor:9", rule="book_p", src="ctx", prec=0.9))
+        assert n == 1 and pl[0]["sugg"]["id"] == "noor:9" and pl[1]["sugg"]["id"] == "wiki:aa"      # another rule's suggestion stays
+        pl, n = run(["محمد"], auto=dict(id="noor:1", rule="twin", n=1, tot=1, src="twin", prec=0.99))
+        assert n == 0 and not pl[0].get("sugg")
+    finally:
+        identity.MANUAL_NAMES, identity.MANUAL_PLACES = oldn, oldp
+    for k, v in identity.MANUAL_NAMES.items():                         # the shipped names: an id, or {id, books?, unsure?}
+        i = v["id"] if isinstance(v, dict) else v
+        assert i.split(":")[0] in ("noor", "kg", "wiki") and (not isinstance(v, dict) or (set(v) <= {"id", "books", "unsure"} and ("books" in v or v.get("unsure")))), k
+    assert identity.MANUAL_NAMES["ابن نما"].get("unsure") and identity.MANUAL_NAMES["ابن ابو الحديد"].startswith("wiki:")
 
 
 def test_family_a_key_that_leans_only_on_the_chains_end_holds_inside_its_book():
