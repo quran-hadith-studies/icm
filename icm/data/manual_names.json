@@ -3719,7 +3719,13 @@
 "عباس بن خليفه": "wiki:9c6d034b1032",
 "الاشعث بن مره": "wiki:edd8d6a496e5",
 "محمد بن الربيع الحاجب": "wiki:0ce10d38ec57",
-"محمد بن اسحاق المتطبب فاجاب": "wiki:515932a271c7"
+"محمد بن اسحاق المتطبب فاجاب": "wiki:515932a271c7",
+"ابو عبد الله احمد بن محمد البغدادي": {
+"id": "wiki:b9319f857627",
+"books": [
+"angel02526"
+]
+}
 },
 "wording": {
 "الله": true,
@@ -4914,7 +4920,8 @@
 "يقع": true,
 "يقف": true,
 "اروي": true,
-"ان الله": true
+"ان الله": true,
+"ه": true
 },
 "places": [
 {
@@ -6692,6 +6699,148 @@
 ],
 "unsure": true,
 "why": "در کتاب‌هایی که از مناقب ابن المغازلي نقل می‌کنند: أحمد بن محمد بن عبد الوهاب بن طاوان شیخِ او (بیرون از خودِ مناقب: مطمئن نیست)"
+},
+{
+"name": "احمد",
+"id": "kg:10289",
+"books": [
+"rezwan20080"
+],
+"first": true,
+"why": "الزهد وصفة الزاهدين: «حدثنا أحمد قال حدثنا ابن أبي الدنيا»: المؤلف ابن الأعرابي يسميه راويه"
+},
+{
+"name": "محمد",
+"id": "kg:30541",
+"books": [
+"rezwan18170"
+],
+"first": true,
+"why": "مسند عمر بن عبد العزيز: «حدثنا محمد حدثني …»: المؤلف الباغندي يسميه راويه"
+},
+{
+"name": "محمد",
+"id": "kg:30623",
+"books": [
+"rezwan19690"
+],
+"first": true,
+"why": "ما رواه الأكابر عن مالك: «حدثنا محمد ثنا …»: المؤلف محمد بن مخلد يسميه راويه"
+},
+{
+"name": "ابو سعد",
+"id": "kg:44988",
+"books": [
+"rezwan24390"
+],
+"first": true,
+"why": "تهذيب الأسرار: «أخبرنا أبو سعد»: المؤلف الخركوشي يسميه راويه"
+},
+{
+"name": "اسماعيل",
+"id": "kg:12530",
+"books": [
+"rezwan20120"
+],
+"first": true,
+"why": "مجموع مصنفات أبي العباس الأصم وإسماعيل الصفار: «أخبرنا إسماعيل»: إسماعيل بن محمد الصفار"
+},
+{
+"name": "احمد بن سعيد",
+"id": "kg:34884",
+"books": [
+"rezwan14060"
+],
+"first": true,
+"why": "الأخبار الموفقيات: «حدثنا أحمد بن سعيد قال حدثني الزبير»: أحمد بن سعيد الدمشقي راوي الزبير بن بكار"
+},
+{
+"name": "سفيان",
+"id": "kg:3443",
+"books": [
+"rezwan12870",
+"rezwan12860",
+"rezwan12880",
+"rezwan12890",
+"dorar-AH03U-41-AHN-H-001"
+],
+"prev": [
+"ابو"
+],
+"why": "مسند أحمد: «حدثني أبي ثنا سفيان»: شيخ أحمد المباشر سفيان بن عيينة (لم يدرك الثوري)"
+},
+{
+"name": "عمر بن يزيد",
+"id": "noor:4351",
+"books": [
+"angel01346"
+],
+"prev": [
+"الحسن بن محبوب",
+"كتاب المشيخه بلفظ اخر"
+],
+"why": "التهذيب: الحسن بن محبوب عن عمر بن يزيد بياع السابري"
+},
+{
+"name": "الديلمي",
+"id": "noor:1036",
+"books": [
+"angel01406"
+],
+"first": true,
+"why": "المستدرك: «أعلام الدين للديلمي»: الحسن بن محمد الديلمي"
+},
+{
+"name": "ابن الاثير",
+"id": "kg:63455",
+"books": [
+"angel01407"
+],
+"first": true,
+"unsure": true,
+"why": "البحار: «روى ابن الأثير في جامع الأصول»: مجد الدين (غير مؤكد: قد يكون عز الدين صاحب الكامل)"
+},
+{
+"name": "ابو علي",
+"id": "kg:15355",
+"books": [
+"sunnah-AH05U-05-HAK-H-003"
+],
+"first": true,
+"unsure": true,
+"why": "المستدرك: «حدثنا أبو علي [الحافظ]»: الحسين بن علي النيسابوري شيخ الحاكم (غير مؤكد حيث لم يقل الحافظ)"
+},
+{
+"name": "يزيد",
+"id": "kg:8387",
+"books": [
+"sunnah-AH03U-35-IAS-H-001"
+],
+"prev": [
+"وكيع"
+],
+"next": [
+"الحسن",
+"ابن سيرين",
+"محمد",
+"محمد بن سيرين"
+],
+"unsure": true,
+"why": "المصنف: وكيع عن يزيد عن الحسن / ابن سيرين: يزيد بن إبراهيم التستري (غير مؤكد)"
+},
+{
+"name": "علي بن محمد",
+"id": "noor:4219",
+"books": [
+"angel01912",
+"angel01904"
+],
+"first": true,
+"next": [
+"بعض اصحابه"
+],
+"unsure": true,
+"why": "«في أصول الكافي: علي بن محمد عن بعض أصحابه»: علان الكليني شيخ الكليني (غير مؤكد: أو ابن بندار)"
 }
 ],
 "places_note": "«places»: a written name that means a person only at a place of a book's chains, read by hand on 2026-11-26 from the largest groups of open places (name, book, the names before and after, checked against the persons the settled chains hold between the same neighbours). Fields: name (written key), id, books (left out: any book), first (the chain's first name), prev / next (the written name before / after; \"^\" and \"$\" are the chain's ends), late (read after the chains with ids had their say), why (the book's habit, in Arabic). Rule manual_place, the middle level. They cover the transmitters who open the chains of a book («حدثنا عبد الله» of Ibn Abi al-Dunya's books, «حدثني يحيى عن مالك» of the Muwatta), the chain of the Ja'fariyyat, and the short names of al-Wafi and Bihar al-anwar. A rule may say \"unsure\": true: read last of all, as a suggestion (manual_unsure)."
