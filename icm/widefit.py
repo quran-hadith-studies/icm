@@ -209,3 +209,35 @@ def lead(core: str, trad: str) -> Optional[dict]:
         return None
     (nas, attr, gaps, un), p = max(fits, key=lambda x: (x[0][0] + x[0][1] - x[0][3], x[1]["id"]))
     return dict(id=p["id"], label=p["label"], strong=nas >= 3 or nas + attr - un >= 4, other=not mine)
+
+
+FATHER_PREC = 0.99      # measured on the table's own «عن أبيه» after a settled KG narrator: 17,698 of 17,833 agree (three words of the line and more)
+FATHER_WEAK_PREC = 0.9  # two words only: 93% (the short record and a longer one of the same two words are two men, «عبد الله بن ذكوان»)
+
+
+@lru_cache(maxsize=100_000)
+def father(pid: str) -> Optional[Tuple[str, bool]]:
+    """The father of a KG person by his own line of fathers («عبد الله بن بريدة بن الحصيب …» is the son of the person whose line opens
+    «بريدة بن الحصيب …»): (his id, whether three words of the line and more agree). The KG writes a person's own name without its article
+    («قاسم بن محمد») and cuts the lines at different lengths, so the names themselves seldom meet. None when no one or two different men
+    open that way."""
+    people, post = index()
+    me = people.get(pid)
+    line = me["L"][1:] if me and me["db"] == "kg" else []
+    if len(line) < 2:
+        return None
+
+    def common(p):
+        n = 0
+        while n < min(len(p["L"]), len(line)) and p["L"][n] == line[n]:
+            n += 1
+        return n
+    fits = [p for p in (people[i] for i in post.get(line[0], set()) & post.get(line[1], set()))
+            if p["db"] == "kg" and p["id"] != pid and common(p) == min(len(p["L"]), len(line)) >= 2]
+    if not fits:
+        return None
+    fits.sort(key=lambda p: (-common(p), -len(p["L"]), p["id"]))
+    best = fits[0]
+    if any(p["L"] != best["L"][:len(p["L"])] and best["L"] != p["L"][:len(best["L"])] for p in fits[1:]):
+        return None
+    return best["id"], common(best) >= 3

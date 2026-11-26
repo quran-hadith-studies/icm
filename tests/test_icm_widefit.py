@@ -99,3 +99,15 @@ def test_a_strong_fit_is_the_middle_level_a_weak_one_a_suggestion_and_another_su
     n, e = run(True, sugg="kg:2")
     assert n == 0 and e["sugg"]["id"] == "kg:2"
     assert run(True, amb=["kg:7"])[0] == 0 and run(True, rejected=True)[0] == 0
+
+
+def test_a_kg_persons_father_is_the_one_whose_line_of_fathers_his_own_goes_on_with(people):
+    people(widefit.kg_person(1, "عبد الله بن بريدة بن الحصيب بن عبد الله بن الحارث"), widefit.kg_person(2, "بريدة بن الحصيب بن عبد الله بن الحارث بن الأعرج"),
+           widefit.kg_person(3, "عبد الرحمن بن القاسم بن محمد"), widefit.kg_person(4, "قاسم بن محمد بن أبي بكر"), widefit.kg_person(5, "قاسم بن محمد بن عبد الله"),
+           widefit.kg_person(6, "عبد الرحمن بن عبد الله بن ذكوان"), widefit.kg_person(7, "عبد الله بن ذكوان"), widefit.kg_person(8, "عبد الله بن ذكوان بن سفيان"))
+    widefit.father.cache_clear()
+    assert widefit.father("kg:1") == ("kg:2", True)                  # four names of the line agree
+    assert widefit.father("kg:3") is None                            # two men open «القاسم بن محمد»
+    assert widefit.father("kg:6") == ("kg:8", False)                 # two names only: a suggestion (the short record may be another man)
+    assert widefit.father("kg:2") is None and widefit.father("noor:1") is None
+    widefit.father.cache_clear()

@@ -1533,6 +1533,27 @@ def _cited_sources(rows, trad: Dict[str, str]) -> None:
                     _sugg_candidate(e)
 
 
+_TERM_SKIP = sanad_parse.TRANSMIT | sanad_parse._PROCLITIC | {norm(x) for x in ("عن", "قال", "و", "انه", "ان", "باسناده", "بهذا", "الاسناد", "روينا", "معنعنا")}
+AUTO_SRC_FA["term_imam"] = "میانِ این جا و جای پیش از آن نامِ امامی آمده که برچسبِ راوی نخورده («أبو البختري عن جعفر عن أبيه»): «أبيه» پدرِ همان امام است، از جدول امامان"
+
+
+def _term_imam(term: Optional[str]) -> Optional[str]:
+    """The Imam whose name stands at the end of the words between two places of a chain (hadith.ai's tags skip him: «… عن جعفر بن محمد عن»,
+    «وبإسناده عن الصادق عن»): by his name with his father's, his laqab, or a kunya only he carries; a bare «جعفر» before «عن أبيه» is al-Sadiq."""
+    w = [t for t in norm(term or "").split() if t not in _TERM_SKIP]
+    for n in range(min(len(w), 5), 0, -1):
+        tail = " ".join(w[-n:])
+        k = names.written_key(tail)
+        pid = IMAM_LINEAGE.get(k) or IMAM_TITLES.get(norm(tail)) or _LAQAB.get(title_key(tail))
+        if not pid and k in IMAM_KUNYA_END and IMAM_KUNYA_END[k][1] == "auto":
+            pid = IMAM_KUNYA_END[k][0]
+        if not pid and k == "جعفر" and n == len(w):
+            pid = _NOOR_OF_KEY.get("sadiq")
+        if pid:
+            return pid
+    return None
+
+
 def _pattern_rules(rows, trad: Dict[str, str]) -> int:
     """Rules for the recurrent shapes of the places the names left open (``src="pattern"`` or ``"table"``):
 
@@ -1550,7 +1571,8 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
         live = [j for j, e in enumerate(places) if e["kind"] in ("name", "relative") and not e.get("frag")]
         last = live[-1] if live else -1
         col = next((e for e in ch["elems"] if e.get("role") == "collector" and e.get("exact")), None)
-        src = None if col is not None else _source_author(rec)                 # a citation's source stands in for the collector
+        cite = _source_author(rec)                                             # the source a citation names («ع، [علل الشرائع]، أبي عن سعد»)
+        src = None if col is not None else cite                                # … stands in for the collector when the book has none
         for i, e in enumerate(places):
             if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] not in ("name", "relative"):
                 continue
@@ -1560,6 +1582,15 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
                 e["auto"] = dict(id=f"noor:{_IMAMS['unspecified']['ravi_id']}", rule="forefathers", n=341, tot=343, src="table", prec=0.99)
                 n += 1                                         # «عن آبائه»: the Imams before him, Noor links 341 of 343 to the unspecified Imam
                 continue
+            if e["kind"] == "relative" and shia:
+                rel = RELATION.get(e["name"])                  # «أبو البختري عن جعفر عن أبيه», the Imam's name left among the words between two places
+                imam = _term_imam(e.get("term")) if rel in ("father", "grandfather") else None
+                pid = _father_of(imam) if imam else None
+                pid = _father_of(pid) if pid and rel == "grandfather" else pid
+                if pid:
+                    e["auto"] = dict(id=pid, rule="term_imam", n=1, tot=1, src="term_imam", prec=0.99)
+                    n += 1
+                    continue
             if e["kind"] == "name" and k in PROPHET_TITLES:
                 e["auto"] = dict(id=f"noor:{PROPHET_ID}", rule="prophet", n=1, tot=1, src="table", prec=0.99)
                 n += 1                                         # «رسول الله» in a narrator's place is the Prophet
@@ -1589,10 +1620,14 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
             if e["kind"] == "name" and shia and k == "احدهما" and not e.get("sugg"):
                 e["sugg"] = dict(id=f"noor:{_IMAMS['unspecified']['ravi_id']}", rule="one_of_two", src="table", prec=0.9)
                 continue
-            if i == 0 and col is None and src and e["kind"] == "relative" and RELATION.get(e["name"]) == "father" and not e.get("sugg"):
-                link, hint = neighbours.father_rule(src)
+            if i == 0 and cite and (col is None or cite != col["exact"]) and e["kind"] == "relative" and RELATION.get(e["name"]) == "father" \
+                    and not e.get("sugg"):                     # (a compilation's author is the collector: the father is the cited book's author's)
+                link, hint = neighbours.father_rule(cite)
                 got = link or hint
-                if got:
+                if link and (_source_title(rec) or ("", False))[1]:           # a bracketed citation names its book: the middle level
+                    e["auto"] = dict(id=link["id"], rule="author_father", n=link.get("n") or 1, tot=link.get("tot") or 1, src="author_father", prec=link.get("prec"))
+                    n += 1
+                elif got:
                     e["sugg"] = dict(id=got["id"], rule="author_father", src="author", prec=got.get("prec"))
                 continue
             if i == 0 and col is not None and not e.get("sugg"):
@@ -1810,6 +1845,8 @@ def _father_by_name(pid: str) -> Optional[str]:
     return None
 
 
+AUTO_SRC_FA["father_by_line"] = "«عن أبيه» پس از راویِ تعیین‌شده‌ی گراف دانش: پدر کسی است که سلسله‌ی پدرانش با سلسله‌ی پدرانِ او (از پدر به بعد) در دست‌کم سه نام یکی است («عبد الله بن بريدة بن الحصيب بن عبد الله» ← «بريدة بن الحصيب بن عبد الله»)"
+AUTO_SRC_FA["author_father"] = "«أبي» پس از منبعی که در کروشه نام برده شده («ع، [علل الشرائع]، أبي عن سعد»): پدرِ نویسنده‌ی همان کتاب، به شمارش پایگاه‌ها"
 SUGG_FA["grandfather_by_name"] = "پدربزرگِ راوی: پدرِ پدرش، هر بار از نامِ او (X بن Y بن Z …) در پایگاه"
 
 
@@ -1882,7 +1919,14 @@ def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:
                         e["sugg"] = dict(link or hint, src="father")
                     elif not e.get("sugg"):
                         fid = _father_by_name(prev or weak)
-                        if fid:
+                        line = None if fid else widefit.father(prev or weak)        # the KG's lines of fathers, where the names do not meet
+                        if line and line[1] and prev:
+                            e["auto"] = dict(id=line[0], rule="father_by_line", n=1, tot=1, src="father_by_line", prec=widefit.FATHER_PREC)
+                            n += 1
+                            changed += 1
+                        elif line:
+                            e["sugg"] = dict(id=line[0], rule="father_by_name", src="father", prec=widefit.FATHER_WEAK_PREC)
+                        elif fid:
                             e["sugg"] = dict(id=fid, rule="father_by_name", src="father", prec=0.97 if fid.startswith("noor:") else 0.9)
                     continue
                 if e["kind"] != "name" or not have:

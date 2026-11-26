@@ -924,3 +924,34 @@ def test_a_full_name_settled_once_elsewhere_in_its_book_or_twice_in_the_corpus_i
     finally:
         config.NAMES_DB, corpus._books_meta = old
         cc._META.clear()
+
+
+def test_an_imam_named_between_two_places_is_the_one_the_relative_after_him_counts_from():
+    sadiq, baqir, kazim = (identity._NOOR_OF_KEY[k] for k in ("sadiq", "baqir", "kazim"))
+    assert identity._term_imam("عن جعفر عن") == sadiq and identity._term_imam("و بإسناده عن جعفر بن محمد عن") == sadiq
+    assert identity._term_imam("عن أبي عبد الله عليه السلام عن") == sadiq and identity._term_imam("عن موسى بن جعفر عن") == kazim
+    assert identity._term_imam("عن") is None and identity._term_imam("عن سعد عن") is None and identity._term_imam("المحاسن عن") is None
+    assert identity._term_imam("عن أبي جعفر عن") is None                        # (al-Baqir or al-Jawad: not said)
+    a = _place("ابو البختری")
+    a["exact"] = "noor:6156"
+    r = dict(_place("ابیه"), kind="relative", term="عن جعفر عن")
+    g = dict(_place("جده"), kind="relative", term="عن جعفر بن محمد عن")
+    n = identity._pattern_rules([(dict(wid="w", elems=[a, r, g]), None, [a, r, g], ["ابو البختري", "ابيه", "جده"])], {"w": "shia"})
+    assert n == 2 and r["auto"] == dict(id=baqir, rule="term_imam", n=1, tot=1, src="term_imam", prec=0.99)
+    assert g["auto"]["id"] == identity._NOOR_OF_KEY["sajjad"]                  # «عن جعفر بن محمد عن جده»: the father of his father
+    r2 = dict(_place("ابیه"), kind="relative", term="عن جعفر عن")
+    assert identity._pattern_rules([(dict(wid="w", elems=[a, r2]), None, [a, r2], ["ابو البختري", "ابيه"])], {"w": "sunni"}) == 0 and not r2.get("auto")
+
+
+def test_the_father_after_a_cited_source_is_the_sources_authors_even_when_the_compilation_has_its_own_author(monkeypatch):
+    monkeypatch.setattr(identity, "_source_author", lambda rec: "noor:5507")
+    monkeypatch.setattr(identity.neighbours, "father_rule", lambda pid: (dict(id="noor:25744", rule="father_of_prev", n=9, tot=9, prec=0.98), None) if pid == "noor:5507" else (None, None))
+    def run(sanad):
+        col = dict(i=0, name="المجلسي", kind="collector", role="collector", exact="wiki:1", cands=[])
+        r = dict(_place("ابی"), kind="relative")
+        identity._pattern_rules([(dict(wid="w", elems=[col, r]), dict(sanad=sanad), [r], ["ابو"])], {"w": "shia"})
+        return r
+    r = run("22 - ع، [علل الشرائع] ، أبي عن سعد")
+    assert r["auto"]["id"] == "noor:25744" and r["auto"]["rule"] == "author_father"          # a bracketed citation: the middle level
+    r = run("علل الشرائع، أبي عن سعد")
+    assert not r.get("auto") and r["sugg"]["id"] == "noor:25744"                              # the title alone: a suggestion
