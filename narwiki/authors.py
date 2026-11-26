@@ -6,18 +6,21 @@ those that Noor or the knowledge graph know (name and death year agree with one 
 
     name     the spelling used by most books (``family، given`` turned into ``given family``)
     alias    the other spellings of the same author (spellings with the same death year and one name inside the other are one author)
-             and the spellings joined by hand in ``icm/data/author_aliases.json`` («الحر العاملي» / «حر عاملی، محمد بن حسن»)
-    death    the hijri year of the books' author
+             and the spellings joined by hand in ``icm/data/author_aliases.json`` («الحر العاملي» / «حر عاملی، محمد بن حسن»); a
+             spelling the catalogue gives no year is an author only through such a group
+    death    the hijri year of the books' author (the year a hand group of ``author_aliases.json`` gives, when the catalogue's is wrong)
     note     how many books, and the first titles
     ext      ``author:<key>`` for every spelling (``icm.authors.key_of``), ``openiti:<id>`` when OpenITI knows him
 
 The source of every field is ``books`` (not ``noor`` / ``kg``: OpenITI gives names and years only, not enough to be the source).
-``python3 -m narwiki authors`` shows the plan, ``--yes`` writes it (idempotent: a spelling that is already an ``author`` ext is skipped).
+``python3 -m narwiki authors`` shows the plan, ``--yes`` writes it (idempotent: a spelling that is already an ``author`` ext is skipped;
+a person's wiki token comes from his spellings (``token_of``), so the laptop's wiki and the server's give the same person the same id).
 It also writes ``author_wiki.json`` next to ``authors.json``: {spelling key: {ids: [wiki:<token>]}}, which ICM reads as the link of an
 author the databases do not know.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -28,7 +31,9 @@ from . import config, store
 
 SOURCE = "books"
 USER = "books-catalogue"
-SKIP = re.compile(r"\(\s*ع\s*\)|\(\s*عج\s*\)|الإمام|الامام|امام |المنسوب|مؤسس|منسوب|\(\s*ص\s*\)")
+SKIP = re.compile(r"\(\s*ع\s*\)|\(\s*عج\s*\)|الإمام|الامام|امام |المنسوب|مؤسس|منسوب|\(\s*ص\s*\)"
+                  # not one person: several authors of one volume, a group, an unknown author, the editor instead of the author
+                  r"|\s[/–]\s|مجهول|مجموعة |جماعة من |جمعى |جمعی |^\s*عدة |إخوان الصفاء|من قدماء|رواية كبار|نويسندگان|نویسندگان|^\s*تحقيق |ابني ")
 COMMON = {"محمد", "احمد", "علي", "حسن", "حسين", "عبد", "الله", "ابن", "ابو", "ابي", "بن", "يحيي", "يوسف", "ابراهيم", "جعفر", "موسي", "عمر", "عثمان", "سليمان", "داود", "اسماعيل", "ابا"}
 
 
@@ -52,7 +57,8 @@ def display(author: str) -> str:
 def _existing(clusters, window: int = 3):
     """{first key of a cluster: [person ids]} the narrator databases may already hold: every word of one spelling is in a person's
     name (two words at least; a lone word needs a death year within ``window`` of the book's), and the person has no death year of
-    his own or one within ``window``. Such an author is not made again: he is for a person to link."""
+    his own or one within ``window``. Such an author is not made again: he is for a person to link (or to mark ``absent`` in
+    ``icm/data/author_overrides.json`` once someone has read that none of them is he)."""
     from icm.build import authors as ba
     from icm.authors import toks
     found = {}
@@ -86,18 +92,20 @@ def _existing(clusters, window: int = 3):
 
 
 def plan(authors_path: str, books_path: str, with_databases: bool = True) -> dict:
-    from icm.authors import alias_groups, key_of, toks
+    from icm.authors import alias_deaths, alias_groups, key_of, toks
+    hand_death = alias_deaths()                            # the year a hand group gives an author whose catalogue year is wrong
     table = json.load(open(authors_path, encoding="utf-8"))["authors"]
     books = json.load(open(books_path, encoding="utf-8"))
     titles: Dict[str, list] = defaultdict(list)
     for v in books.values():
-        if v.get("author") and v.get("death"):
-            titles[key_of(v["author"], v["death"])].append(_title(v.get("title")))
+        if v.get("author"):
+            titles[key_of(v["author"], v.get("death"))].append(_title(v.get("title")))
+    joined = {k for ks in alias_groups() for k in ks} | set(hand_death)      # a spelling without a year counts when a person put it in a group
     skipped, cand = [], {}
     for key, v in table.items():
         if v["ids"] or v.get("by_name"):
             continue                                       # a person the databases hold (or a suggestion for one)
-        if not (0 < (v["death"] or 0) < 3000) or SKIP.search(v["author"]):
+        if SKIP.search(v["author"]) or not (0 < (v["death"] or 0) < 3000 or (not v["death"] and key in joined)):
             skipped.append(v)
             continue
         cand[key] = v
@@ -111,7 +119,8 @@ def plan(authors_path: str, books_path: str, with_databases: bool = True) -> dic
         return k
     by_death = defaultdict(list)
     for k, v in cand.items():
-        by_death[v["death"]].append(k)
+        if v["death"]:
+            by_death[v["death"]].append(k)
     for ks in by_death.values():
         sets = {k: set(toks(display(cand[k]["author"]))) for k in ks}
         for a in ks:
@@ -145,15 +154,28 @@ def plan(authors_path: str, books_path: str, with_databases: bool = True) -> dic
         n = sum(cand[k]["n_books"] for k in ks)
         note = f"گردآورنده‌ی {n} کتاب از کتابخانه‌ی ایبادالله (فهرست کتاب‌ها، نه نور یا گراف دانش): " + "؛ ".join(uniq[:8]) + (" …" if len(uniq) > 8 else "")
         known = sorted({x for k in ks for x in cand[k]["known"] if x.startswith("openiti:")})
-        persons.append(dict(name=display(main["author"]), alias=alias, death=main["death"], n_books=n, note=note, keys=ks, openiti=known,
+        death = next((hand_death[k] for k in ks if k in hand_death), None) or next((cand[k]["death"] for k in ks if cand[k]["death"]), None)
+        if not death:                                      # spellings without a year that no group gives one
+            skipped += [cand[k] for k in ks]
+            continue
+        persons.append(dict(name=display(main["author"]), alias=alias, death=death, n_books=n, note=note, keys=ks, openiti=known,
                             spellings={k: cand[k]["author"] for k in ks}))
     maybe = _existing(persons) if with_databases else {}
+    for p in persons:                                      # read by hand: no database holds him (author_overrides.json «absent»)
+        if any(cand[k].get("absent") for k in p["keys"]):
+            maybe.pop(p["keys"][0], None)
     kept = [p for p in persons if p["keys"][0] not in maybe]
     for p in persons:
         if p["keys"][0] in maybe:
             p["maybe"] = maybe[p["keys"][0]]
     kept.sort(key=lambda p: -p["n_books"])
     return dict(persons=kept, skipped=skipped, maybe_existing=[p for p in persons if p["keys"][0] in maybe])
+
+
+def token_of(keys: List[str]) -> str:
+    """The wiki token of an author's person, from his spellings: the same on the laptop (where v02's table is built with it) and on the
+    server's wiki, so the command can be run on both."""
+    return hashlib.md5(("author:" + min(keys)).encode("utf-8")).hexdigest()[:12]
 
 
 def apply(c, persons: List[dict], user: str = USER) -> dict:
@@ -170,7 +192,9 @@ def apply(c, persons: List[dict], user: str = USER) -> dict:
             continue
         with c:
             pid = store.create_person(c, p["name"][:300])
-            tok = store._wiki_token()
+            tok = token_of(p["keys"])
+            if store.by_ext(c, "wiki", tok) is not None:
+                tok = store._wiki_token()
             exts = [("wiki", tok)] + [("author", k) for k in p["keys"]] + [("openiti", o.split(":", 1)[1]) for o in p["openiti"]
                                                                                if store.by_ext(c, "openiti", o.split(":", 1)[1]) is None]
             for kind, e in exts:
@@ -206,7 +230,7 @@ def enrich_plan(c, authors_path: str, books_path: str) -> List[dict]:
             titles[key_of(v["author"], v["death"])].append(_title(v.get("title")))
     by_pid: Dict[int, list] = defaultdict(list)
     for key, r in table.items():
-        if not r["ids"] or not str(r.get("by") or "").startswith(SURE) or not (0 < r["death"] < 3000):
+        if not r["ids"] or not str(r.get("by") or "").startswith(SURE) or not (0 < (r["death"] or 0) < 3000):
             continue
         for i in r["ids"]:
             kind, _, ext = i.partition(":")

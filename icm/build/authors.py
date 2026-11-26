@@ -20,7 +20,10 @@ author is then listed in ``authors_review.tsv`` with the candidates, for a perso
 OpenITI's author list and muslimscholars.info; the last two have no ICM ids, they only say that the author is a known person.
 
 ``icm/data/author_overrides.json`` holds links made by hand, for the people the check cannot decide (no or wrong death year in
-the database, a title in the name); each says what was checked, and it applies only to an author that is not already linked.
+the database, a title in the name); each says what was checked, and it applies only to an author that is not already linked,
+unless it says ``"over": true`` (the check linked another man of the same name and year: «المزي» d. 742). An entry
+``{"absent": true, "note": ...}`` says that no database holds the author (read by hand): his suggestions are dropped and the
+narrator wiki makes a person for him even when a database person carries the same words (``narwiki.authors``).
 An author whose catalogue entry has no death year can only be linked there (key «<author>|»).
 """
 from __future__ import annotations
@@ -35,7 +38,7 @@ from collections import Counter, defaultdict
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from .. import config
-from ..authors import AUTHORS_JSON, alias_groups, key_of, noor_deaths, toks
+from ..authors import AUTHORS_JSON, alias_deaths, alias_groups, key_of, noor_deaths, toks
 
 OVERRIDES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "author_overrides.json")
 OUT = AUTHORS_JSON
@@ -277,12 +280,24 @@ def _overrides() -> Dict[str, dict]:
         if gone or not v.get("note"):
             print(f"override {k}: {'no such id ' + str(gone) if gone else 'no note'} - ignored", file=sys.stderr)
             continue
+        more = dict(over=bool(v.get("over")), absent=bool(v.get("absent")) and not ids)
         if k.startswith("openiti:"):
-            out[k] = dict(ids=ids, note=v["note"])
+            out[k] = dict(ids=ids, note=v["note"], **more)
         else:
             author, _, death = k.rpartition("|")
-            out[key_of(author, death)] = dict(ids=ids, note=v["note"], author=author, death=death)
+            out[key_of(author, death)] = dict(ids=ids, note=v["note"], author=author, death=death, **more)
     return out
+
+
+def hand_link(rec: dict, h: Optional[dict]) -> None:
+    """A decision made by hand on an author's record: his person (only when the check found none, or the entry says ``over``: the check
+    took another man of that name and year), or ``absent``: no database holds him, so the suggestions are dropped."""
+    if not h:
+        return
+    if h["ids"] and (not rec["ids"] or h.get("over")):
+        rec["ids"], rec["by"], rec["by_name"], rec["by_words"] = list(h["ids"]), "hand: " + h["note"], [], []
+    elif h.get("absent") and not rec["ids"]:
+        rec["absent"], rec["by_name"], rec["by_words"] = h["note"], [], []
 
 
 def spread_aliases(res: Dict[str, dict], groups: List[List[str]]) -> int:
@@ -356,19 +371,24 @@ def run(dst: str = OUT) -> None:
                     if len(pw) == 1:
                         rec["by_words"].append(pw[0].id)
         h = hand.get(key) or next((hand[q] for q in rec["known"] if q in hand), None)
-        if h and not rec["ids"]:
-            rec["ids"], rec["by"], rec["by_name"], rec["by_words"] = h["ids"], "hand: " + h["note"], [], []
+        hand_link(rec, h)
         res[key] = rec
         if not rec["ids"]:
             review.append(rec)
     # an author the catalogue gives no death year («أبو عيسى محمد الترمذي» of sunnah.com's Jami') is never checked above; a hand link is
     # all that can say who he is (key «<author>|», see icm.authors.lookup)
-    cat = Counter(key_of(v["author"], None) for v in json.load(open(config.BOOKS_META, encoding="utf-8")).values()
-                  if v.get("author") and not v.get("death") and toks(v["author"]))
+    bare = [v["author"] for v in json.load(open(config.BOOKS_META, encoding="utf-8")).values() if v.get("author") and not v.get("death") and toks(v["author"])]
+    cat = Counter(key_of(a, None) for a in bare)
     for key, h in hand.items():
-        if key.endswith("|") and key not in res and not key.startswith("openiti:"):
+        if key.endswith("|") and key not in res and not key.startswith("openiti:") and h["ids"]:
             res[key] = dict(author=h["author"], death=None, n_books=cat.get(key, 0), ids=h["ids"], known=[], ambiguous={},
                             by="hand: " + h["note"], by_name=[], by_words=[])
+    # ... or a group that joins him to the author's spellings that have a year (or says the year): the link the others have is his, and
+    # when no database holds the author the narrator wiki makes one person of them all
+    name = {key_of(a, None): a for a in bare}
+    for key in {k for ks in alias_groups() for k in ks} | set(alias_deaths()):
+        if key.endswith("|") and key not in res and key in name:
+            res[key] = dict(author=name[key], death=None, n_books=cat[key], ids=[], known=[], ambiguous={}, by=None, by_name=[], by_words=[])
     spread_aliases(res, alias_groups())
     review = [r for r in review if not r["ids"]]
     os.makedirs(os.path.dirname(dst), exist_ok=True)

@@ -68,6 +68,23 @@ def alias_groups(path: Optional[str] = None) -> list:
     return out
 
 
+def alias_deaths(path: Optional[str] = None) -> Dict[str, int]:
+    """{table key: death year} of the hand groups that say when the author died (``"death"``), for an author whose catalogue year is
+    wrong («محمد بن إسماعيل الأمير الصنعاني» 211 for 1182); a group of one spelling may say it too."""
+    try:
+        groups = json.load(open(path or ALIASES_JSON, encoding="utf-8"))["groups"]
+    except (FileNotFoundError, KeyError, ValueError):
+        return {}
+    out = {}
+    for g in groups:
+        if g.get("death"):
+            for sp in g.get("spellings") or []:
+                author, _, death = sp.rpartition("|")
+                if author:
+                    out[key_of(author, death)] = int(g["death"])
+    return out
+
+
 def noor_deaths() -> Dict[int, Set[float]]:
     """{ravi_id: {death years}} from Noor itself, the rijal books and WikiShia."""
     global _noor

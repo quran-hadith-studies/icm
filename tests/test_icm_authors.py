@@ -103,6 +103,7 @@ def test_abd_allah_is_one_name_written_as_one_word_or_two():
 def test_the_authors_table_has_a_key_that_changes_with_the_file(tmp_path, monkeypatch):
     f = tmp_path / "authors.json"
     monkeypatch.setattr(authors, "AUTHORS_JSON", str(f))
+    monkeypatch.setattr(authors, "AUTHOR_WIKI_JSON", str(tmp_path / "author_wiki.json"))      # not the laptop's own file
     assert authors.key() == ""
     f.write_text('{"authors": {}}')
     a = authors.key()
@@ -191,8 +192,43 @@ def test_the_hand_links_of_authors_are_well_formed():
     rows = {k: v for k, v in d.items() if not k.startswith("_")}
     assert len(rows) > 150
     for k, v in rows.items():
-        assert v.get("note") and len([x for x in ("noor", "kg") if x in v]) == 1 and isinstance(v.get("noor", v.get("kg")), int), k
+        ids = [v[x] for x in ("noor", "kg") if x in v]
+        assert v.get("note") and all(isinstance(i, int) for i in ids), k
+        assert (not ids and v.get("absent") is True) or (ids and "absent" not in v), k      # a person, or «no database holds him»
         assert k.startswith("openiti:") or "|" in k, k
+    assert sum(1 for v in rows.values() if v.get("absent")) > 30 and 0 < sum(1 for v in rows.values() if v.get("over")) < 10
+
+
+def test_a_hand_link_fills_an_open_author_replaces_a_link_only_when_it_says_so_and_may_say_that_no_database_holds_him():
+    from icm.build.authors import hand_link
+    rec = lambda ids=(): dict(ids=list(ids), by="name+death" if ids else None, by_name=["kg:7"], by_words=["kg:8"])
+    h = dict(ids=["kg:51027"], note="read", over=False, absent=False)
+    r = rec()
+    hand_link(r, h)
+    assert r["ids"] == ["kg:51027"] and r["by"] == "hand: read" and r["by_name"] == [] and r["by_words"] == []
+    r = rec(["kg:76659"])                                   # «المزي» d. 742: the check took another al-Mizzi who died in 741
+    hand_link(r, h)
+    assert r["ids"] == ["kg:76659"] and r["by"] == "name+death"
+    hand_link(r, dict(h, over=True))
+    assert r["ids"] == ["kg:51027"] and r["by"] == "hand: read"
+    r = rec()
+    hand_link(r, dict(ids=[], note="none of them is he", over=False, absent=True))
+    assert r["ids"] == [] and r["absent"] == "none of them is he" and r["by_name"] == [] and r["by_words"] == []
+    r = rec(["kg:1"])
+    hand_link(r, dict(ids=[], note="x", over=False, absent=True))
+    assert r["ids"] == ["kg:1"] and "absent" not in r      # the check found him after all
+    hand_link(r, None)
+
+
+def test_a_hand_group_may_say_the_year_an_author_died(tmp_path):
+    (tmp_path / "al.json").write_text(json.dumps(dict(groups=[
+        dict(who="al-San'ani", death=1182, spellings=["محمد بن إسماعيل الأمير الصنعاني|211", "محمد بن إسماعيل الكحلاني الصنعاني|1182"]),
+        dict(who="al-Karaki", death=940, spellings=["محقق کرکی، علی بن حسین|413"]), dict(who="x", spellings=["الف|1", "ب|2"])]), ensure_ascii=False))
+    assert authors.alias_deaths(str(tmp_path / "al.json")) == {authors.key_of("محمد بن إسماعيل الأمير الصنعاني", 211): 1182,
+                                                             authors.key_of("محمد بن إسماعيل الكحلاني الصنعاني", 1182): 1182,
+                                                             authors.key_of("علی بن حسین محقق کرکی", 413): 940}
+    assert len(authors.alias_groups(str(tmp_path / "al.json"))) == 2          # a group of one spelling joins nothing
+    assert authors.alias_deaths(str(tmp_path / "none.json")) == {}
 
 
 def test_spellings_joined_by_hand_share_the_link_one_of_them_has(tmp_path):

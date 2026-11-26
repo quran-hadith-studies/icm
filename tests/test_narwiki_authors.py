@@ -36,6 +36,7 @@ def test_the_persons_are_written_once_with_the_source_books_and_ICM_links_them(t
     got = nw_authors.apply(c, ps)
     assert got.pop("_made") == 1 and len(got) == 2
     tok = got[ps[0]["keys"][0]]["ids"][0]
+    assert tok == "wiki:" + nw_authors.token_of(ps[0]["keys"]) == "wiki:" + nw_authors.token_of(ps[0]["keys"][::-1])      # the same id on every machine
     pid = store.by_ext(c, "wiki", tok[5:])
     assert {f["field"]: f["source"] for f in store.fields_of(c, pid)}["death_lo"] == "books"
     assert store.by_ext(c, "author", ps[0]["keys"][1]) == pid
@@ -83,3 +84,39 @@ def test_spellings_joined_by_hand_are_one_person_though_the_catalogues_years_dif
     monkeypatch.setattr(authors, "ALIASES_JSON", str(tmp_path / "al.json"))
     ps = nw_authors.plan(a, b, with_databases=False)["persons"]
     assert len(ps) == 2 and ps[0]["name"] == "العلامة المجلسي" and ps[0]["n_books"] == 148 and len(ps[0]["keys"]) == 2
+
+
+def test_an_author_read_as_absent_is_made_though_a_database_person_carries_his_words_and_a_group_of_authors_is_not_a_person(tmp_path, monkeypatch):
+    rec = lambda a, d, n, **kw: dict(dict(author=a, death=d, n_books=n, ids=[], known=[], ambiguous={}, by=None, by_name=[]), **kw)
+    table = {key_of("بحرانی، عبد الله بن نور الله", 1148): rec("بحرانی، عبد الله بن نور الله", 1148, 4, absent="read by hand"),
+             key_of("ملا علي القاري", 1014): rec("ملا علي القاري", 1014, 7),
+             key_of("محمد بن إسماعيل الأمير الصنعاني", 211): rec("محمد بن إسماعيل الأمير الصنعاني", 211, 2),
+             key_of("أحمد بن محمد الطبري / علي بن سهل الطبري", 247): rec("أحمد بن محمد الطبري / علي بن سهل الطبري", 247, 1),
+             key_of("مجموعة مؤلفين", 250): rec("مجموعة مؤلفين", 250, 3), key_of("مؤلف مجهول", 250): rec("مؤلف مجهول", 250, 1),
+             key_of("تحقيق ضياء الدين المحمودي", 1499): rec("تحقيق ضياء الدين المحمودي", 1499, 1)}
+    (tmp_path / "authors.json").write_text(json.dumps(dict(authors=table), ensure_ascii=False))
+    (tmp_path / "books.json").write_text("{}")
+    (tmp_path / "al.json").write_text(json.dumps(dict(groups=[dict(who="al-San'ani", death=1182, spellings=["محمد بن إسماعيل الأمير الصنعاني|211"])]), ensure_ascii=False))
+    monkeypatch.setattr(authors, "ALIASES_JSON", str(tmp_path / "al.json"))
+    monkeypatch.setattr(nw_authors, "_existing", lambda persons, window=3: {p["keys"][0]: ["kg:1"] for p in persons if "الصنعاني" not in p["name"]})
+    pl = nw_authors.plan(str(tmp_path / "authors.json"), str(tmp_path / "books.json"))
+    assert sorted(p["name"] for p in pl["persons"]) == ["عبد الله بن نور الله بحرانی", "محمد بن إسماعيل الأمير الصنعاني"]
+    assert [p["name"] for p in pl["maybe_existing"]] == ["ملا علي القاري"]                 # nobody has read his candidates yet
+    assert len(pl["skipped"]) == 4
+    assert next(p for p in pl["persons"] if "الصنعاني" in p["name"])["death"] == 1182      # the catalogue's 211 is wrong; the hand group says when he died
+
+
+def test_a_spelling_without_a_year_is_an_author_only_through_a_hand_group(tmp_path, monkeypatch):
+    rec = lambda a, d, n: dict(author=a, death=d, n_books=n, ids=[], known=[], ambiguous={}, by=None, by_name=[])
+    table = {key_of("علي بن الحسن الطبرسي", 650): rec("علي بن الحسن الطبرسي", 650, 1), key_of("طبرسی، علی بن حسن", None): rec("طبرسی، علی بن حسن", None, 2),
+             key_of("الخطيب التبريزي", None): rec("الخطيب التبريزي", None, 1), key_of("حائری، محمد بن ابی طالب", None): rec("حائری، محمد بن ابی طالب", None, 1)}
+    (tmp_path / "authors.json").write_text(json.dumps(dict(authors=table), ensure_ascii=False))
+    (tmp_path / "books.json").write_text(json.dumps({"b": dict(title="مشکاة الأنوار", author="طبرسی، علی بن حسن")}, ensure_ascii=False))
+    (tmp_path / "al.json").write_text(json.dumps(dict(groups=[dict(who="al-Tabrisi", spellings=["علي بن الحسن الطبرسي|650", "طبرسی، علی بن حسن|"]),
+                                                              dict(who="al-Tabrizi", death=741, spellings=["الخطيب التبريزي|"])]), ensure_ascii=False))
+    monkeypatch.setattr(authors, "ALIASES_JSON", str(tmp_path / "al.json"))
+    pl = nw_authors.plan(str(tmp_path / "authors.json"), str(tmp_path / "books.json"), with_databases=False)
+    got = {p["name"]: p for p in pl["persons"]}
+    assert sorted(got) == ["الخطيب التبريزي", "علی بن حسن طبرسی"] and [v["author"] for v in pl["skipped"]] == ["حائری، محمد بن ابی طالب"]
+    assert got["علی بن حسن طبرسی"]["death"] == 650 and len(got["علی بن حسن طبرسی"]["keys"]) == 2 and "مشکاة الأنوار" in got["علی بن حسن طبرسی"]["note"]
+    assert got["الخطيب التبريزي"]["death"] == 741 and got["الخطيب التبريزي"]["keys"] == [key_of("الخطيب التبريزي", None)]

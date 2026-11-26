@@ -1,5 +1,5 @@
 {
- "_comment": "Catalogue spellings («<author as catalogued>|<death year>») that are one author although the name + year rules do not join them: Arabic and Persian forms («الحر العاملي» / «حر عاملی، محمد بن حسن»), a year that differs between catalogues (al-Majlisi 1110 / 1111). Used by icm/build/authors.py (a link one spelling has holds for the others) and by narwiki/authors.py (one wiki person per group, not one per spelling). Read by hand on 2026-11-26 from the authors whose places the narrator table left open.",
+ "_comment": "Catalogue spellings («<author as catalogued>|<death year>») that are one author although the name + year rules do not join them: Arabic and Persian forms («الحر العاملي» / «حر عاملی، محمد بن حسن»), a year that differs between catalogues (al-Majlisi 1110 / 1111). Used by icm/build/authors.py (a link one spelling has holds for the others) and by narwiki/authors.py (one wiki person per group, not one per spelling). Read by hand on 2026-11-26 from the authors whose places the narrator table left open. A group may say the author's death year (`death`) when the catalogue's year is wrong (al-Amir al-San'ani catalogued under 211 for 1182); the narrator wiki's person gets that year. Such a group may hold a single spelling. A spelling a catalogue gives no year («<author>|») may stand in a group: it then shares the group's link or wiki person.",
  "groups": [
   {
    "who": "Muhammad Baqir al-Majlisi",
@@ -172,7 +172,8 @@
    "who": "Ibn Abi Jumhur",
    "spellings": [
     "ابن أبي جمهور الأحسائي|880",
-    "ابن‌ابی‌جمهور، محمد بن زین‌الدین|904"
+    "ابن‌ابی‌جمهور، محمد بن زین‌الدین|904",
+    "ابن‌ابی‌جمهور، محمد بن زین‌الدین|"
    ]
   },
   {
@@ -224,6 +225,238 @@
    "spellings": [
     "بحرانی، عبد الله بن نور الله|1148",
     "الشيخ عبد الله البحراني|1130"
+   ]
+  },
+  {
+   "who": "Ibn Dawud al-Hilli",
+   "spellings": [
+    "تقی الدین حلی، حسن بن علی|740",
+    "تقی الدین حلی، حسن بن علی|707"
+   ]
+  },
+  {
+   "who": "Radi al-Din Ali b. Yusuf al-Hilli",
+   "spellings": [
+    "علي بن يوسف المطهر الحلي|705",
+    "حلی، رضی‌ الدین علی بن یوسف|703"
+   ]
+  },
+  {
+   "who": "Husayn b. Mu'in al-Din al-Maybudi",
+   "death": 911,
+   "spellings": [
+    "میبدی، حسین بن معین الدین|330",
+    "میبدی، حسین بن معین‌الدین|911",
+    "حسين بن معين الدين الميبدي ( مترجم : زمانى )|911"
+   ]
+  },
+  {
+   "who": "Ibn Tulun",
+   "spellings": [
+    "محمد بن طولون الصالحي|953",
+    "محمد بن علي بن طولون|953"
+   ]
+  },
+  {
+   "who": "Abdullah b. al-Siddiq al-Ghumari",
+   "spellings": [
+    "أبي الفضل عبد الله بن محمد الغماري الحسني ( ابن الصديق الغماري )|1413",
+    "عبد الله بن الصديق الغماري|1380"
+   ]
+  },
+  {
+   "who": "al-Hakim al-Jishumi",
+   "spellings": [
+    "حاکم جشمی، محسن بن محمد|494",
+    "المحسن إبن كرامة|494"
+   ]
+  },
+  {
+   "who": "Abd al-Wahid al-Amidi",
+   "spellings": [
+    "آمدی، عبدالواحد بن محمد|510",
+    "عبد الواحد الآمدى التميمي|550",
+    "آمدی، عبدالواحد بن محمد|550"
+   ]
+  },
+  {
+   "who": "Ahmad b. Musa Ibn Tawus",
+   "spellings": [
+    "ابن‌طاووس، احمد بن موسی|673",
+    "السيد أحمد آل طاووس|677"
+   ]
+  },
+  {
+   "who": "Yahya b. Sa'id al-Hilli",
+   "spellings": [
+    "يحيى بن سعيد الحلي|689",
+    "حلی، یحیی بن احمد|689",
+    "ابن سعید، یحیی بن احمد|689"
+   ]
+  },
+  {
+   "who": "Taj al-Din al-Subki",
+   "spellings": [
+    "السبكي|771",
+    "عبدالوهاب بن علي السبكي (الابن)|771"
+   ]
+  },
+  {
+   "who": "Mughultay",
+   "death": 762,
+   "spellings": [
+    "علاء الدين مغلطاي|762",
+    "مغلطاي بن قليج البكجري الحنفي|792"
+   ]
+  },
+  {
+   "who": "Zakariyya al-Ansari",
+   "death": 926,
+   "spellings": [
+    "زكريا بن محمد بن أحمد الأنصاري|926",
+    "زكريا الأنصاري الشافعي|204"
+   ]
+  },
+  {
+   "who": "Muhammad b. Abd al-Wahhab",
+   "spellings": [
+    "محمد بن عبد الوهاب|1206",
+    "محمد بن عبدالوهاب|1206"
+   ]
+  },
+  {
+   "who": "al-Mubarakfuri",
+   "death": 1353,
+   "spellings": [
+    "المباركفوري|1282",
+    "محمد عبدالرحمن المباركفوري|1353"
+   ]
+  },
+  {
+   "who": "al-Amir al-San'ani",
+   "death": 1182,
+   "spellings": [
+    "محمد بن إسماعيل الأمير الصنعاني|211",
+    "محمد بن إسماعيل الصنعاني|211",
+    "محمد بن إسماعيل الكحلاني الصنعاني ( الأمير )|1182"
+   ]
+  },
+  {
+   "who": "al-Sindi",
+   "spellings": [
+    "محمد بن عبد الهادي السندي|1138",
+    "عبدالهادي السندي|1138"
+   ]
+  },
+  {
+   "who": "Ibn Muflih",
+   "death": 763,
+   "spellings": [
+    "محمد بن مفلح (الجد)|763",
+    "شمس الدين محمد بن ‏مفلح المقدسي ‏الحنبلي ‏|643",
+    "محمد بن مفلح بن محمد بن مفرج، أبو عبد الله، شمس الدين المقدسي الرامينى ثم الصالحي الحنبلي (المتوفى: 763هـ)|643"
+   ]
+  },
+  {
+   "who": "al-Jassas",
+   "spellings": [
+    "الجصاص|370",
+    "الجصاص الحنفي|370",
+    "أحمد بن علي الرازي|370"
+   ]
+  },
+  {
+   "who": "al-Nahhas",
+   "spellings": [
+    "النحاس|338",
+    "أحمد بن محمد النحاس|338",
+    "أبي جعفر النجاس|338"
+   ]
+  },
+  {
+   "who": "Mar'i b. Yusuf al-Karmi",
+   "death": 1033,
+   "spellings": [
+    "مرعي بن يوسف الحرمي الحنبلي|795",
+    "مرعي بن يوسف الكرمي|1033",
+    "الشيخ مرعي بن يوسف المقدسي الحنبلي|1033"
+   ]
+  },
+  {
+   "who": "al-Muhaqqiq al-Karaki",
+   "death": 940,
+   "spellings": [
+    "محقق کرکی، علی بن حسین|413"
+   ]
+  },
+  {
+   "who": "Salih b. Mahdi al-Maqbali",
+   "spellings": [
+    "صالح بن مهدي المقبلي|1108",
+    "صالح بن المهدي الربيعي|1108"
+   ]
+  },
+  {
+   "who": "Ali b. al-Hasan al-Tabrisi (Mishkat al-Anwar)",
+   "spellings": [
+    "علي بن الحسن الطبرسي|650",
+    "طبرسی، علی بن حسن|"
+   ]
+  },
+  {
+   "who": "Muhammad al-Sha'iri (Jami' al-Akhbar)",
+   "spellings": [
+    "الشيخ محمد الشعيري السبزواري|650",
+    "شعیری، محمد بن محمد|"
+   ]
+  },
+  {
+   "who": "al-Husayn b. Muhammad al-Hulwani (Nuzhat al-Nazir)",
+   "spellings": [
+    "الحلواني|450",
+    "حلوانی، حسین بن محمد|"
+   ]
+  },
+  {
+   "who": "Husayn b. Abd al-Wahhab ('Uyun al-Mu'jizat)",
+   "spellings": [
+    "حسين بن عبد الوهاب|450",
+    "ابن‌ عبدالوها‌ب‌، حسین‌ بن‌ عبدالوها‌ب‌|"
+   ]
+  },
+  {
+   "who": "Muhammad b. al-Hasan al-Qummi (al-'Iqd al-Nadid)",
+   "spellings": [
+    "محمد بن الحسن القمي|650",
+    "قمی، محمد بن حسن|"
+   ]
+  },
+  {
+   "who": "Ali b. Muhammad al-Laythi al-Wasiti ('Uyun al-Hikam)",
+   "spellings": [
+    "علي بن محمد الليثي الواسطي|550",
+    "لیثی واسطی، علی بن محمد|"
+   ]
+  },
+  {
+   "who": "Damin b. Shadqam",
+   "spellings": [
+    "ضامن بن شدقم الحسيني المدني|1082",
+    "ضامن بن شدقم|"
+   ]
+  },
+  {
+   "who": "Ahmad b. Abdullah al-Bakri (al-Anwar)",
+   "spellings": [
+    "أحمد بن عبد الله البكري|550",
+    "بکری، احمد بن عبدالله|"
+   ]
+  },
+  {
+   "who": "al-Khatib al-Tabrizi (Mishkat al-Masabih)",
+   "death": 741,
+   "spellings": [
+    "أبو عبد الله محمد بن عبد الله الخطيب العمري التبريزي|"
    ]
   }
  ]
