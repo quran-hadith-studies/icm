@@ -36,6 +36,15 @@ GLUE = {_wk(x) for x in ("اجازة بقراءتي سماعا معنعنا با
 
 _lock = threading.Lock()
 _index: Optional[tuple] = None
+_index_dots: Optional[tuple] = None
+# letters that differ only by their dots: a copyist's or a scanner's slip turns «ظريف» into «طريف», «خبيب» into «حبيب», «بخيت» into «نجيب»
+_RASM = {ch: g[0] for g in ("بتثني", "جحخ", "دذ", "رز", "سش", "صض", "طظ", "عغ", "فق") for ch in g}
+DOTS_PREC = 0.9         # not measured apart: a strong fit once the dots are set aside; a suggestion
+
+
+def rasm(t: str) -> str:
+    """A word without its dots (the letter skeleton)."""
+    return "".join(_RASM.get(ch, ch) for ch in t)
 
 
 def _bare(t: str) -> str:
@@ -116,6 +125,18 @@ def index() -> tuple:
     return _index
 
 
+def index_dots() -> tuple:
+    """``index()`` with every word reduced to its letter skeleton."""
+    global _index_dots
+    people, _ = index()
+    with _lock:
+        if _index_dots is None:
+            r = lambda ts: [rasm(t) for t in ts]
+            _index_dots = make_index(dict(p, L=r(p["L"]), F=[r(f) for f in p["F"]], A={rasm(t) for t in p["A"]}, KU={rasm(t) for t in p["KU"]})
+                                     for p in people.values())
+    return _index_dots
+
+
 def clean(core: str) -> Tuple[Optional[str], List[Tuple[str, bool]]]:
     """(the kunya written before the name, the name's words each with whether it is a nisba): titles off the head, cut where the isnad's
     wording goes on, without the town he was heard in."""
@@ -185,12 +206,15 @@ def _same(a: dict, b: dict) -> bool:
 
 
 @lru_cache(maxsize=400_000)
-def lead(core: str, trad: str) -> Optional[dict]:
+def lead(core: str, trad: str, dots: bool = False) -> Optional[dict]:
     """The one person of the databases a written name is: {id, label, strong, other}. The chain's own database first (the KG for a Sunni
     chain, Noor for a Shia one); the other only when nobody of this one fits. ``strong``: his name and two fathers, or four words in all;
-    else his name, his father and one nisba or craft. None when nobody or more than one man fits."""
-    people, post = index()
+    else his name, his father and one nisba or craft. None when nobody or more than one man fits. ``dots``: the words are compared
+    without their dots (for a name nobody fits as written)."""
+    people, post = index_dots() if dots else index()
     ku, name = clean(core)
+    if dots:
+        ku, name = (rasm(ku) if ku else ku), [(rasm(t), nb) for t, nb in name]
     if len(name) < 2:
         return None
     ts = sorted({t for t, _ in name if t in post}, key=lambda t: len(post[t]))[:4]

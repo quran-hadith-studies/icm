@@ -111,3 +111,12 @@ def test_a_kg_persons_father_is_the_one_whose_line_of_fathers_his_own_goes_on_wi
     assert widefit.father("kg:6") == ("kg:8", False)                 # two names only: a suggestion (the short record may be another man)
     assert widefit.father("kg:2") is None and widefit.father("noor:1") is None
     widefit.father.cache_clear()
+
+
+def test_a_name_nobody_fits_as_written_is_read_without_its_dots(people, monkeypatch):
+    monkeypatch.setattr(widefit, "_index_dots", None)
+    people(widefit.kg_person(1, "خبيب بن سليمان بن سمرة بن جندب", "خبيب بن سليمان الفزاري"), widefit.noor_person(2, "ظريف بن ناصح"))
+    assert widefit.lead("حبيب بن سليمان بن سمرة", "sunni") is None
+    assert widefit.lead("حبيب بن سليمان بن سمرة", "sunni", True)["id"] == "kg:1"
+    assert widefit.lead("طريف بن ناصح", "shia", True) is None                      # two words are too few, dots or no dots
+    monkeypatch.setattr(widefit, "_index_dots", None)

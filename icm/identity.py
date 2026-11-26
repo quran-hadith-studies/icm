@@ -1158,6 +1158,7 @@ def _clear_lead_links(rows) -> int:
 
 AUTO_SRC_FA["wide_lead"] = ("نامِ کامل تنها با یک شخص در دو پایگاه می‌خواند: نام و پدر و دست‌کم یک جدّ (یا در مجموع چهار واژه) به ترتیب در نام، "
                             "نسبت یا پیشه‌ی ثبت‌شده‌ی او هست؛ لقب و کنیه‌ی آغازِ نام کنار گذاشته شده و اگر پایگاهِ همین سنت کسی را نداشت پایگاهِ دیگر خوانده شده است")
+SUGG_FA["wide_lead_dots"] = "«{name}» با نام و نسبِ تنها یک شخص در دو پایگاه می‌خواند، اگر نقطه‌های حروف کنار گذاشته شود (تصحیف: «طريف» به جای «ظريف»، «حبيب» به جای «خبيب»)"
 SUGG_FA["wide_lead_weak"] = "نام و پدر و یک نسبت یا پیشه‌ی «{name}» تنها با این شخص در دو پایگاه می‌خواند (سه واژه: کمتر از آن‌که خودکار پذیرفته شود)"
 
 
@@ -1172,7 +1173,12 @@ def _wide_lead_links(rows, trad: Dict[str, str], wk: dict) -> int:
             if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] != "name":
                 continue
             parts = clean_parts(e.get("raw") or e["name"])
-            top = widefit.lead(parts[0] if parts else e["name"], t)
+            core = parts[0] if parts else e["name"]
+            top = widefit.lead(core, t)
+            if not top and not e.get("sugg"):                    # nobody as written: the same words without their dots («ظريف» / «طريف»)
+                dot = widefit.lead(core, t, True)
+                if dot and (not e.get("amb") or dot["id"] in e["amb"]) and (k, dot["id"]) not in wk["rejected"]:
+                    e["sugg"] = dict(id=dot["id"], rule="wide_lead_dots", src="wide_lead", prec=widefit.DOTS_PREC)
             if not top or (e.get("sugg") and e["sugg"]["id"] != top["id"]) or (e.get("amb") and top["id"] not in e["amb"]) \
                     or (k, top["id"]) in wk["rejected"]:
                 continue
