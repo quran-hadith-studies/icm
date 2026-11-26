@@ -6127,6 +6127,35 @@
 ],
 "first": true,
 "why": "كتاب الجهاد: «حدثنا محمد قال حدثنا ابن رحمة قال سمعت ابن المبارك»: محمد بن سفيان الصفار أول السند (شخص ويكي)"
+},
+{
+"name": "ابو",
+"id": "kg:6806",
+"books": [
+"rezwan19190"
+],
+"first": true,
+"why": "علل ابن أبي حاتم: «وسألت أبي عن حديث …»: أبو حاتم الرازي محمد بن إدريس والد المؤلف"
+},
+{
+"name": "ابو زرعه",
+"id": "kg:5401",
+"books": [
+"rezwan19190"
+],
+"first": true,
+"why": "علل ابن أبي حاتم: «وسمعت أبا زرعة …»: أبو زرعة الرازي عبيد الله بن عبد الكريم شيخ المؤلف"
+},
+{
+"name": "ابو زرعه",
+"id": "kg:5401",
+"books": [
+"rezwan19190"
+],
+"prev": [
+"ابو"
+],
+"why": "علل ابن أبي حاتم: «وسألت أبي وأبا زرعة عن حديث …»: أبو زرعة الرازي"
 }
 ],
 "places_note": "«places»: a written name that means a person only at a place of a book's chains, read by hand on 2026-11-26 from the largest groups of open places (name, book, the names before and after, checked against the persons the settled chains hold between the same neighbours). Fields: name (written key), id, books (left out: any book), first (the chain's first name), prev / next (the written name before / after; \"^\" and \"$\" are the chain's ends), late (read after the chains with ids had their say), why (the book's habit, in Arabic). Rule manual_place, the middle level. They cover the transmitters who open the chains of a book («حدثنا عبد الله» of Ibn Abi al-Dunya's books, «حدثني يحيى عن مالك» of the Muwatta), the chain of the Ja'fariyyat, and the short names of al-Wafi and Bihar al-anwar. A rule may say \"unsure\": true: read last of all, as a suggestion (manual_unsure)."
