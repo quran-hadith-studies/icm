@@ -8,7 +8,8 @@ processes, resumable) and writes the table ``chain_narrator`` into v02's ``hadit
            auto       the middle level: a rule found him (``rule``: family, twin, ctx3, prev, next, author_again, imam_title, derived …)
            suggested  a suggestion, not a sure one: ``e["sugg"]`` (author_name, adj, …) or the name's best candidate when the name
                       matching is clear (``rule`` = ``default``, ``derived`` for «أبيه» read from the narrator before)
-           none       nothing decided; ``cand`` / ``cand_tier`` hold the best candidate of the name matching, if any
+           none       nothing decided; ``cand`` / ``cand_tier`` hold the best candidate of the name matching, if any; ``rule`` says
+                      why it is open (``open:relative`` / ``open:no_candidate`` / ``open:one_candidate`` / ``open:ambiguous``)
            anon       an unnamed narrator («رجل», «عدة من أصحابنا»)
            frag       no narrator: a sentence of commentary, a quoted work (``rule`` = wording / work / frag)
 
@@ -64,6 +65,15 @@ def memoise() -> None:
         memo(m, f)
 
 
+def OPEN_WHY(e: dict, cands: list) -> str:
+    """Why a place is still open (``rule`` of a ``none`` row): ``open:relative`` (the person before him is not settled), ``open:no_candidate`` (no database has the
+    name: a person to create, or not a name), ``open:one_candidate`` (one weak match) or ``open:ambiguous`` (several persons carry the name, nothing in the
+    book, the author, the corpus or the neighbours tells which)."""
+    if e["kind"] == "relative":
+        return "open:relative"
+    return "open:no_candidate" if not cands else "open:one_candidate" if len(cands) == 1 else "open:ambiguous"
+
+
 def rows_of(res: dict, hrow_of: dict) -> list:
     """The table rows of one ``identity.build`` result."""
     from .. import identity, names
@@ -105,6 +115,7 @@ def rows_of(res: dict, hrow_of: dict) -> list:
                         tier, rule = "auto", "derived"                   # a relative counted from an exact narrator (Imams' table, Noor's pairs)
                 else:
                     tier = "none"
+                    rule = OPEN_WHY(e, cands)
                     if cands:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
             flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint") if e.get(k)) or None

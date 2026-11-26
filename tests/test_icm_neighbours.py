@@ -679,6 +679,16 @@ def test_the_corpus_reads_a_name_alone_and_by_its_open_neighbours_and_a_suggesti
         cc._META.clear()
 
 
+def test_every_open_place_of_the_table_says_why_it_is_open():
+    from icm.build import chain_narrators as cn
+    def el(i, kind, cands):
+        return dict(i=i, name="محمد", kind=kind, term=None, cands=cands, clean="محمد")
+    ch = dict(wid="w", aid="a", source="text", elems=[el(0, "name", []), el(1, "name", [dict(id="noor:1")]), el(2, "name", [dict(id="noor:1"), dict(id="noor:2")]),
+                                                      el(3, "relative", [])])
+    rows = cn.rows_of(dict(cards={}, chains=[ch]), {"w": 1})
+    assert [(r[12], r[13]) for r in rows] == [("none", "open:no_candidate"), ("none", "open:one_candidate"), ("none", "open:ambiguous"), ("none", "open:relative")]
+
+
 def test_kulaynis_group_is_named_by_the_person_it_is_said_from():
     def chain(prev_id, nxt_id, key="عده من اصحابنا"):
         els = ([_place("x", exact=None)] if False else [])
