@@ -750,3 +750,74 @@ def test_clear_lead_takes_only_the_one_person_a_name_fits_word_for_word():
     assert identity._clear_lead("مالک بن انس", two("مالك بن أنس", "مالك بن أنس")) is not None       # the same name twice is one person held twice
     assert identity._clear_lead("محمد بن علی", two("محمد بن علي الطوسي", "محمد بن علي الباقر")) is None     # two persons fit
     assert identity._clear_lead("ابراهيم بن بسطام", []) is None
+
+
+def test_a_hand_rule_for_a_place_of_a_books_chains_holds_only_there():
+    """«places» of manual_names.json: the book, the chain's first name, the written name before / after; relatives too; ``late`` rules wait."""
+    old = identity.MANUAL_PLACES
+    identity.MANUAL_PLACES = {"محمد": [dict(name="محمد", id="noor:9114", books=["amali"], first=True),
+                                       dict(name="محمد", id="noor:5600", books=["jaf"], prev=["^", "عبد الله"], next=["موسي"]),
+                                       dict(name="محمد", id="noor:5698", books=["wafi"], first=True, late=True)],
+                              "ابو": [dict(name="ابو", id="noor:879", books=["jaf"], prev=["موسي"])]}
+    try:
+        def run(book, ks, late=False, kinds=None):
+            pl = [_place(k, (kinds or {}).get(k, "name")) for k in ks]
+            n = identity._manual_names([(dict(wid="w", elems=pl), dict(book=book), pl, list(ks))], late=late)
+            return n, [(e.get("auto") or {}).get("id") for e in pl], [(e.get("auto") or {}).get("rule") for e in pl]
+        assert run("amali", ["محمد", "احمد بن عيسي"])[1] == ["noor:9114", None]
+        assert run("amali", ["محمد", "احمد بن عيسي"])[2][0] == "manual_place"
+        assert run("amali", ["جعفر", "محمد"])[1] == [None, None]                 # not the chain's first name
+        assert run("other", ["محمد", "احمد بن عيسي"])[1] == [None, None]         # another book
+        assert run("jaf", ["عبد الله", "محمد", "موسي", "ابو"], kinds={"ابو": "relative"})[1] == [None, "noor:5600", None, "noor:879"]
+        assert run("jaf", ["عبد الله", "محمد", "جعفر"])[1] == [None, None, None]  # not before «موسى»
+        assert run("wafi", ["محمد", "احمد"])[0] == 0                             # a late rule says nothing in the first pass
+        assert run("wafi", ["محمد", "احمد"], late=True)[1] == ["noor:5698", None]
+        e = _place("محمد")
+        e["auto"] = dict(id="noor:1", rule="twin", src="twin")
+        assert identity._manual_names([(dict(wid="w", elems=[e]), dict(book="wafi"), [e], ["محمد"])], late=True) == 0 and e["auto"]["id"] == "noor:1"
+    finally:
+        identity.MANUAL_PLACES = old
+
+
+def test_a_word_the_lists_drop_stays_a_place_in_a_book_whose_hand_rules_read_it():
+    old = identity.MANUAL_PLACES
+    identity.MANUAL_PLACES = {"القمي": [dict(name="القمي", id="noor:3915", books=["safi"], first=True)]}
+    try:
+        mk = lambda: dict(wid="w", elems=[_place("القمی"), _place("الجواد")])
+        assert [e["name"] for e in identity._auto_places(mk(), None, "safi")[0]] == ["القمی", "الجواد"]
+        assert [e["name"] for e in identity._auto_places(mk(), None, "other")[0]] == ["الجواد"]      # «القمي» alone: a cited book
+        assert [e["name"] for e in identity._auto_places(mk())[0]] == ["الجواد"]
+    finally:
+        identity.MANUAL_PLACES = old
+
+
+def test_the_shipped_hand_rules_for_places_are_well_formed():
+    rs = [r for v in identity.MANUAL_PLACES.values() for r in v]
+    assert len(rs) > 90
+    for r in rs:
+        assert set(r) <= {"name", "id", "books", "first", "prev", "next", "late", "why"} and r["id"].split(":")[0] in ("noor", "kg")
+        assert r["name"] == identity.names.written_key(r["name"]) and r.get("books"), r     # the key as the table writes it; every rule names its books
+        assert all(isinstance(x, str) and x for f in ("prev", "next", "books") for x in r.get(f, []))
+    assert identity._manual_place("محمد", "angel24421", 0, ["محمد", "احمد بن عيسي"]) == "noor:9114"     # the Amali of Ahmad b. Isa: al-Muradi
+    assert identity._manual_place("محمد", "angel24421", 1, ["جعفر", "محمد"]) is None
+    assert identity._manual_place("موسي", "hadithai-072", 1, ["محمد", "موسي", "ابو"]) == "noor:5920"      # the Ja'fariyyat
+    assert identity._manual_place("محمد", "angel01361", 0, ["محمد", "احمد"]) is None                    # al-Wafi's «محمد» is a late rule
+    assert identity._manual_place("محمد", "angel01361", 0, ["محمد", "احمد"], late=True) == "noor:5698"
+
+
+def test_family_a_key_that_leans_only_on_the_chains_end_holds_inside_its_book():
+    """«علي» as the first name of a chain of al-Kafi says nothing about «علي» opening a chain of another book of the slice."""
+    a, n1, b, n2, c, n3 = _place("علی"), _place("ابیه"), _place("علی"), _place("شعبه"), _place("علی"), _place("شعبه")
+    a["exact"] = "noor:3915"
+    idx = identity._family_index([([a, n1], ["علي", "ابيه"], "kafi")])
+    assert identity._family(idx, "علي", "^", "شعبه", "jad") is None             # another book: the end is no neighbour
+    assert identity._family(idx, "علي", "^", "شعبه", "kafi")["id"] == "noor:3915"
+    assert identity._family(idx, "علي", "^", "ابيه", "jad")["id"] == "noor:3915"   # both neighbours agree: the book does not matter
+    m, x, y = _place("زراره"), _place("ابن بکیر"), _place("ابی عبد الله")
+    m["exact"] = "noor:2531"
+    idx = identity._family_index([([x, m, y], ["ابن بكير", "زراره", "ابو عبد الله"], "kafi")])
+    assert identity._family(idx, "زراره", "ابن بكير", "ابو جعفر", "tahdhib")["id"] == "noor:2531"   # a real neighbour carries across books
+    one = _place("علی")
+    one["exact"] = "noor:3902"
+    idx = identity._family_index([([one], ["علي"], "nahj")])
+    assert identity._family(idx, "علي", "^", "$", "other") is None and identity._family(idx, "علي", "^", "$", "nahj")["id"] == "noor:3902"

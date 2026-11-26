@@ -743,12 +743,16 @@ def _written(e: dict) -> str:
     return names.written_key(parts[0] if parts else raw)
 
 
-def _auto_places(ch: dict, kgw: Optional[dict] = None) -> Tuple[List[dict], List[str]]:
+def _auto_places(ch: dict, kgw: Optional[dict] = None, book=None) -> Tuple[List[dict], List[str]]:
     """The places of a chain that stand for names (not the collector, not isnad wording) and their written keys.
-    A KG chain names its narrators by the database's name; the words the hadith wrote come from ``names.kg_written``."""
+    A KG chain names its narrators by the database's name; the words the hadith wrote come from ``names.kg_written``.
+    A word the lists drop when it stands alone («القمي» is a cited book in most books) stays a place in a book whose hand rules
+    (``manual_names.json`` «places») read it as a person."""
     places, ks, used = [], [], {}
     for e in ch["elems"]:
-        if e.get("role") == "collector" or e["kind"] == "collector" or sanad_parse.not_a_name(e["name"]):
+        if e.get("role") == "collector" or e["kind"] == "collector":
+            continue
+        if sanad_parse.not_a_name(e["name"]) and not any(book in r.get("books", ()) for r in MANUAL_PLACES.get(_written(e), ())):
             continue
         k = None
         ex = e.get("exact") or ""
@@ -763,30 +767,41 @@ def _auto_places(ch: dict, kgw: Optional[dict] = None) -> Tuple[List[dict], List
     return places, ks
 
 
+def _family_keys(k: str, p: str, n: str, book) -> tuple:
+    """The keys a place is looked up by: with both neighbours, with the one before, with the one after. A key that leans on nothing but
+    the chain's end («علي» as a chain's first name) holds inside its book only: across the books of a slice of the corpus it was right
+    84-89% of the time (leave-one-hadith-out on the settled places), against 97-99.9% for the other keys."""
+    return (("3", k, p, n) + ((book,) if p == "^" and n == "$" else ()),
+            ("p", k, p) + ((book,) if p == "^" else ()),
+            ("n", k, n) + ((book,) if n == "$" else ()))
+
+
 def _family_index(rows) -> dict:
-    """(written name, neighbours) -> {person: n} over the places of this project the databases already settled."""
+    """(written name, neighbours) -> {person: n} over the places of this project the databases already settled. ``rows``: (places,
+    written keys, book of the chain)."""
     idx: Dict[tuple, Dict[str, int]] = defaultdict(dict)
-    for places, ks in rows:
+    for places, ks, *book in rows:
         for i, e in enumerate(places):
             ex = e.get("exact")
             if not ex or e["kind"] == "anon":
                 continue
             p, n = (ks[i - 1] if i else "^"), (ks[i + 1] if i + 1 < len(ks) else "$")
-            for key in (("3", ks[i], p, n), ("p", ks[i], p), ("n", ks[i], n)):
+            for key in _family_keys(ks[i], p, n, book[0] if book else None):
                 idx[key][ex] = idx[key].get(ex, 0) + 1
     return idx
 
 
-def _family(idx: dict, k: str, p: str, n: str) -> Optional[dict]:
+def _family(idx: dict, k: str, p: str, n: str, book=None) -> Optional[dict]:
     one = lambda key: next(iter(idx[key])) if key in idx and len(idx[key]) == 1 else (False if key in idx else None)
-    a = one(("3", k, p, n))
+    k3, kp, kn = _family_keys(k, p, n, book)
+    a = one(k3)
     if a:
-        return dict(id=a, rule="family", n=idx[("3", k, p, n)][a], tot=idx[("3", k, p, n)][a], src="family")
-    b, c = one(("p", k, p)), one(("n", k, n))
+        return dict(id=a, rule="family", n=idx[k3][a], tot=idx[k3][a], src="family")
+    b, c = one(kp), one(kn)
     if b is False or c is False or (b and c and b != c):
         return None
     got = b or c
-    key = ("p", k, p) if b else ("n", k, n)
+    key = kp if b else kn
     return dict(id=got, rule="family", n=idx[key][got], tot=idx[key][got], src="family") if got else None
 
 
@@ -951,7 +966,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
             kgw = kgw_of.get(ch["wid"])
             if kgw is None:
                 kgw = kgw_of[ch["wid"]] = names.kg_written(rec["hid"])
-        rows.append((ch, rec) + _auto_places(ch, kgw))
+        rows.append((ch, rec) + _auto_places(ch, kgw, (rec or {}).get("book")))
     wk = names.wiki()
     for ch, rec, places, ks in rows:                           # what the narrator wiki approved for a written name is as sure as the databases
         for e, k in zip(places, ks):
@@ -960,7 +975,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                 e["exact"], e["by"] = i, "wiki"
                 e["cands"] = [dict(id=i, label=_label(i), score=9.0, cov=1.0, exact=True, tier="exact", reason="تأییدشده در ویکی راویان")]
     n_auto = _author_again(rows) + _school_imams(rows) + _manual_names(rows)
-    fam = _family_index([(pl, ks) for _, _, pl, ks in rows])
+    fam = _family_index([(pl, ks, (rec or {}).get("book")) for _, rec, pl, ks in rows])
     gs = {db: (names._getter(db), names.cfg(db)) for db in ("noor", "kg")} if names.available() else {}
     todo = lambda e: not e.get("exact") and e["kind"] == "name" and not e.get("auto")
 
@@ -980,7 +995,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                 if not todo(e) or id(e) in skip:
                     continue
                 p, n = (ks[i - 1] if i else "^"), (ks[i + 1] if i + 1 < len(ks) else "$")
-                f = _family(fam, ks[i], p, n) if rounds == 0 else None
+                f = _family(fam, ks[i], p, n, (rec or {}).get("book")) if rounds == 0 else None
                 t = None
                 if rounds == 0 and rec is not None and twins:
                     tw = _twins(rec, ks) if tw is None else tw
@@ -1014,6 +1029,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                     e["auto"] = got
                     n_auto += 1
     n_auto += _pattern_rules(rows, trad)                       # the recurrent shapes the names left open
+    n_auto += _manual_names(rows, late=True)                    # a book's habit for a frequent bare name, where the chains with ids said nothing
     _cited_sources(rows, trad)
     _corpus_ctx(rows)                                         # the book's / author's own usage, then the whole corpus's
     _book_names(rows)                                         # a name settled in this slice of a book, when the tables have nothing
@@ -1096,19 +1112,49 @@ AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از 
 _MANUAL = json.load(open(os.path.join(os.path.dirname(__file__), "data", "manual_names.json"), encoding="utf-8"))
 MANUAL_NAMES = dict(_MANUAL["names"])
 MANUAL_WORDING = dict(_MANUAL.get("wording") or {})                 # written name -> True | {"books": […]}: no narrator (a sentence, a citation, a section label)
+MANUAL_PLACES: Dict[str, List[dict]] = defaultdict(list)          # written name -> the places it means one person: {id, books?, first?, prev?, next?}
+for _r in _MANUAL.get("places") or []:
+    MANUAL_PLACES[_r["name"]].append(_r)
 AUTO_SRC_FA["manual"] = "این نام را فهرستِ نام‌های ناشناخته‌ی پایگاه‌ها که با دست بازبینی شد به این شخص می‌رساند"
+AUTO_SRC_FA["manual_place"] = "این نام در این کتاب و در این جای سند (آغازِ سند، یا کنارِ همین نام) با دست به این شخص رسانده شده است: شیوه‌ی خودِ کتاب"
 
 
-def _manual_names(rows) -> int:
+def _manual_place(k: str, book, i: int, ks: List[str], late: bool = False) -> Optional[str]:
+    """The person a written name means at this place by the hand rules of ``manual_names.json`` «places»: in these books (any book when
+    left out), as the chain's first name (``first``), after / before one of these written names (``prev`` / ``next``; "^" and "$" are the
+    chain's ends). A rule marked ``late`` is a book's habit for a frequent bare name («محمد» opening a chain of al-Wafi): it is read
+    after the chains that carry ids had their say (family, twin, the name in company), for the places they left."""
+    for r in MANUAL_PLACES.get(k, ()):
+        if bool(r.get("late")) != late or ("books" in r and book not in r["books"]):
+            continue
+        if r.get("first") and i:
+            continue
+        if "prev" in r and (ks[i - 1] if i else "^") not in r["prev"]:
+            continue
+        if "next" in r and (ks[i + 1] if i + 1 < len(ks) else "$") not in r["next"]:
+            continue
+        return r["id"]
+    return None
+
+
+def _manual_names(rows, late: bool = False) -> int:
     """The written names a person put on a database person by hand (``data/manual_names.json``, from the list of the names the databases
-    do not know): ``e["auto"]`` with rule ``manual``, as sure as the middle level (the user approves)."""
+    do not know): ``e["auto"]`` with rule ``manual``, as sure as the middle level (the user approves). A name that means him only at a
+    place of a book's chains («محمد» opening the chains of the Amali of Ahmad b. Isa) is rule ``manual_place``."""
     n = 0
     for ch, rec, places, ks in rows:
         book = (rec or {}).get("book")
-        for e, k in zip(places, ks):
-            w = MANUAL_WORDING.get(k)
+        for j, (e, k) in enumerate(zip(places, ks)):
+            w = None if late else MANUAL_WORDING.get(k)
             if w and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (w is True or book in w["books"]):
                 e["frag"], e["cands"] = "wording", []
+                continue
+            i = _manual_place(k, book, j, ks, late) if k in MANUAL_PLACES else None
+            if i and not e.get("exact") and not e.get("auto") and e["kind"] in ("name", "relative") and (not e.get("amb") or i in e["amb"]):
+                e["auto"] = dict(id=i, rule="manual_place", n=1, tot=1, src="manual_place", prec=0.97)   # «حدثني أبي» of a book's chain too
+                n += 1
+                continue
+            if late:
                 continue
             i = MANUAL_NAMES.get(k)
             if isinstance(i, dict):                                    # {"id": …, "books": […]}: a name that means him in those books only
