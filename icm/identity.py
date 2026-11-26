@@ -1137,14 +1137,18 @@ def _clear_lead(core: str, cands: list) -> Optional[dict]:
 
 
 def _clear_lead_links(rows) -> int:
-    """``e["auto"]`` with rule ``clear_lead`` for a place nothing else settled (see ``_clear_lead``)."""
+    """``e["auto"]`` with rule ``clear_lead`` for a place nothing else settled (see ``_clear_lead``). A suggestion of the same person does
+    not stand in its way (the corpus's own usage is counted over the table, and so learns the places this rule settled: left to block it,
+    every rebuild would turn them from the middle level into suggestions); a suggestion of another person does."""
     n = 0
     for _, _, places, _ in rows:
         for e in places:
-            if e.get("exact") or e.get("auto") or e.get("sugg") or e.get("frag") or e["kind"] != "name":
+            if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] != "name":
                 continue
             parts = clean_parts(e.get("raw") or e["name"])
             top = _clear_lead(parts[0] if parts else e["name"], e.get("cands") or [])
+            if top and e.get("sugg") and e["sugg"]["id"] != top["id"]:
+                continue
             if top and (not e.get("amb") or top["id"] in e["amb"]):
                 e["auto"] = dict(id=top["id"], rule="clear_lead", n=1, tot=1, src="clear_lead", prec=0.99)
                 n += 1
@@ -1161,9 +1165,8 @@ AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از 
 _MANUAL = json.load(open(os.path.join(os.path.dirname(__file__), "data", "manual_names.json"), encoding="utf-8"))
 MANUAL_NAMES = dict(_MANUAL["names"])
 MANUAL_WORDING = dict(_MANUAL.get("wording") or {})                 # written name -> True | {"books": […]}: no narrator (a sentence, a citation, a section label)
-for _d in (MANUAL_NAMES, MANUAL_WORDING):                           # a key read in an old spelling («اسحق بن عمار») holds for the modern one the key now is
-    for _k, _v in list(_d.items()):
-        _d.setdefault(names.modern(_k), _v)
+for _k, _v in list(MANUAL_WORDING.items()):                         # wording read in an old spelling is wording in the modern one the key now is
+    MANUAL_WORDING.setdefault(names.modern(_k), _v)
 MANUAL_PLACES: Dict[str, List[dict]] = defaultdict(list)          # written name -> the places it means one person: {id, books?, first?, prev?, next?}
 for _r in _MANUAL.get("places") or []:
     MANUAL_PLACES[_r["name"]].append(_r)

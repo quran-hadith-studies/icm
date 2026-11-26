@@ -703,6 +703,21 @@ def test_a_name_left_after_the_isnads_words_is_a_place_and_a_word_no_rule_reads_
     assert [(r[12], r[13]) for r in rows][2] == ("frag", "not_a_name")
 
 
+def test_a_suggestion_of_the_same_person_does_not_keep_clear_lead_from_a_place():
+    def run(sugg):
+        e = _place("مالک بن انس الاصبحی")
+        e["cands"] = [dict(id="noor:1", label="مالك بن أنس الأصبحي", cov=1.0)]
+        if sugg:
+            e["sugg"] = dict(id=sugg, rule="corpus_name", src="ctx", prec=0.98)
+        return identity._clear_lead_links([(dict(wid="w", elems=[e]), None, [e], ["مالك بن انس الاصبحي"])]), e
+    n, e = run(None)
+    assert n == 1 and e["auto"]["rule"] == "clear_lead"
+    n, e = run("noor:1")                                  # the corpus's usage says the same man: still the middle level
+    assert n == 1 and e["auto"]["id"] == "noor:1"
+    n, e = run("noor:2")                                  # it says another: the suggestion stays, nothing is linked
+    assert n == 0 and not e.get("auto") and e["sugg"]["id"] == "noor:2"
+
+
 def test_clear_lead_reads_the_name_the_kg_says_a_person_is_known_by():
     c = lambda lab, known=None, cov=1.0, i=1: dict(id=f"kg:{i}", label=lab, cov=cov, **({"known": known} if known else {}))
     lead = lambda w, *cs: (identity._clear_lead(w, list(cs)) or {}).get("id")
@@ -857,6 +872,7 @@ def test_a_hand_rule_whose_reader_was_not_sure_is_only_a_suggestion_for_a_place_
     for k, v in identity.MANUAL_NAMES.items():                         # the shipped names: an id, or {id, books?, unsure?}
         i = v["id"] if isinstance(v, dict) else v
         assert i.split(":")[0] in ("noor", "kg", "wiki") and (not isinstance(v, dict) or (set(v) <= {"id", "books", "unsure"} and ("books" in v or v.get("unsure")))), k
+    assert all(identity.names.written_key(k) == k for k in identity.MANUAL_NAMES)      # no key in a spelling the table never writes
     assert identity.MANUAL_NAMES["ابن نما"].get("unsure") and identity.MANUAL_NAMES["ابن ابو الحديد"].startswith("wiki:")
 
 
