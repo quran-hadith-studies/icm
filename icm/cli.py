@@ -14,6 +14,7 @@
   build names                    names.sqlite: which person a written name is, in which company (Noor slots + the KG's tagged isnads; needs KG_SRC)
   build corpus-ctx               corpus_ctx.sqlite: which person a written name is beside the same settled neighbours over v02's table (a minute; run after chain-narrators)
   build chain-narrators          the table chain_narrator in v02's hadith.sqlite: who every place of every isnad is (exact / auto / suggested), hours
+  build open-names               the names the table left open, as CSV lists for a rijal expert (candidates, books, the whole hadith; run after chain-narrators)
   build twins                    twins.sqlite: for every hadith the other hadiths with the same opening that carry narrator ids (preprocess for twin_fuzzy)
   build authors                  authors.json: which book authors are certainly which narrator-database person (name + death year; needs books)
   build roots                    the root of every Arabic word form (needs camel-tools: conda env dev3)  -> external/icm/term_root.tsv
@@ -73,7 +74,7 @@ def main(argv=None) -> int:
     sub.add_parser("eval")
     sub.add_parser("app", add_help=False)           # own parser in icm.app
     hp = sub.add_parser("helper", add_help=False)   # own parser in icm.helper
-    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "model", "roots", "lex", "vec", "parts", "all"])
+    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "open-names", "model", "roots", "lex", "vec", "parts", "all"])
     b.add_argument("--model", default="BAAI/bge-m3", help="build vec: the embedding model (Hugging Face name)")
     b.add_argument("--limit", type=int, help="build lex / vec: only the first N rows of each corpus (a trial)")
     b.add_argument("--out", help="build lex / vec / parts: another output path")
@@ -136,6 +137,13 @@ def main(argv=None) -> int:
         if a.what == "chain-narrators":
             from .build import chain_narrators
             print(chain_narrators.run())
+            return 0
+        if a.what == "open-names":
+            from .build import open_names
+            for fn, groups in open_names.build().items():
+                print(fn)
+                for g, n in groups.items():
+                    print(f"  {g}: {n['names']} names, {n['places']} places")
             return 0
         if a.what == "authors":
             from .build import authors as build_authors
