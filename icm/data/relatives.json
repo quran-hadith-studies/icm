@@ -1,0 +1,19 @@
+{
+ "_comment": "A narrator's relative the chains name by the relation only («عن عمه», «حدثني جدي», «عن أمه»), read by hand: the databases' pairs and names give fathers, not uncles, mothers or brothers. `of` is the settled narrator before the relative; rule relative_by_hand (middle level).",
+ "relatives": [
+  {"of": "noor:39721", "rel": "uncle", "id": "noor:4915", "why": "محمد بن علي ماجيلويه عن عمه محمد بن أبي القاسم"},
+  {"of": "kg:5387", "rel": "uncle", "id": "kg:8513", "why": "عبيد الله بن سعد بن إبراهيم عن عمه يعقوب بن إبراهيم بن سعد"},
+  {"of": "kg:12524", "rel": "grandfather", "id": "kg:26504", "why": "إسماعيل بن محمد بن الفضل الشعراني عن جده الفضل بن محمد"},
+  {"of": "kg:1040", "rel": "brother", "id": "kg:4244", "why": "إسماعيل بن أبي أويس عن أخيه أبي بكر عبد الحميد"},
+  {"of": "kg:7133", "rel": "uncle", "id": "kg:7272", "why": "ابن أخي الزهري عن عمه الزهري"},
+  {"of": "kg:4130", "rel": "uncle", "id": "kg:4818", "why": "عباد بن تميم عن عمه عبد الله بن زيد بن عاصم"},
+  {"of": "kg:457", "rel": "uncle", "id": "kg:5147", "why": "أحمد بن عبد الرحمن بن وهب عن عمه عبد الله بن وهب"},
+  {"of": "kg:7682", "rel": "mother", "id": "kg:3954", "why": "منصور بن عبد الرحمن الحجبي عن أمه صفية بنت شيبة"},
+  {"of": "kg:1239", "rel": "mother", "id": "kg:2762", "why": "الحسن البصري عن أمه خيرة مولاة أم سلمة"},
+  {"of": "kg:23051", "rel": "grandfather", "id": "kg:494", "why": "البغوي عن جده (لأمه) أحمد بن منيع"},
+  {"of": "kg:5712", "rel": "mother", "id": "kg:7387", "why": "علقمة بن أبي علقمة عن أمه مرجانة"},
+  {"of": "kg:4050", "rel": "father", "id": "kg:3232", "why": "عائشة بنت سعد عن أبيها سعد بن أبي وقاص"},
+  {"of": "kg:27853", "rel": "grandfather", "id": "kg:28668", "why": "محمد بن الفضل بن محمد بن إسحاق بن خزيمة عن جده ابن خزيمة"},
+  {"of": "kg:2307", "rel": "grandfather", "id": "kg:5366", "why": "الحجاج بن أبي منيع عن جده عبيد الله بن أبي زياد الرصافي"}
+ ]
+}

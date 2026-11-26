@@ -955,3 +955,13 @@ def test_the_father_after_a_cited_source_is_the_sources_authors_even_when_the_co
     assert r["auto"]["id"] == "noor:25744" and r["auto"]["rule"] == "author_father"          # a bracketed citation: the middle level
     r = run("علل الشرائع، أبي عن سعد")
     assert not r.get("auto") and r["sugg"]["id"] == "noor:25744"                              # the title alone: a suggestion
+
+
+def test_an_uncle_or_a_mother_read_by_hand_is_the_relative_after_the_settled_narrator():
+    assert all(r["rel"] in set(identity.RELATION.values()) and r["of"].split(":")[0] in ("noor", "kg") and r["id"] and r["why"]
+               for r in __import__("json").load(open(identity.os.path.join(identity.os.path.dirname(identity.__file__), "data", "relatives.json"), encoding="utf-8"))["relatives"])
+    base = _place("عبيد الله بن سعد")
+    base["exact"] = "kg:5387"
+    rel = dict(_place("عمی"), kind="relative")
+    n = identity._neighbour_links([(dict(wid="w", elems=[base, rel], tradition="sunni"), None, [base, rel], ["عبيد الله بن سعد", "عمه"])], {"w": "sunni"}, dict(approved={}, rejected=set()))
+    assert n == 1 and rel["auto"]["id"] == "kg:8513" and rel["auto"]["rule"] == "relative_by_hand"

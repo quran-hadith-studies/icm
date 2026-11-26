@@ -1851,6 +1851,8 @@ def _father_by_name(pid: str) -> Optional[str]:
     return None
 
 
+MANUAL_RELATIVES = {(r["of"], r["rel"]): r["id"] for r in json.load(open(os.path.join(os.path.dirname(__file__), "data", "relatives.json"), encoding="utf-8"))["relatives"]}
+AUTO_SRC_FA["relative_by_hand"] = "خویشاوندِ راویِ پیش از این جا («عن عمه»، «حدثني جدي»، «عن أمه») با دست خوانده شده است (data/relatives.json)"
 AUTO_SRC_FA["father_by_line"] = "«عن أبيه» پس از راویِ تعیین‌شده‌ی گراف دانش: پدر کسی است که سلسله‌ی پدرانش با سلسله‌ی پدرانِ او (از پدر به بعد) در دست‌کم سه نام یکی است («عبد الله بن بريدة بن الحصيب بن عبد الله» ← «بريدة بن الحصيب بن عبد الله»)"
 AUTO_SRC_FA["author_father"] = "«أبي» پس از منبعی که در کروشه نام برده شده («ع، [علل الشرائع]، أبي عن سعد»): پدرِ نویسنده‌ی همان کتاب، به شمارش پایگاه‌ها"
 SUGG_FA["grandfather_by_name"] = "پدربزرگِ راوی: پدرِ پدرش، هر بار از نامِ او (X بن Y بن Z …) در پایگاه"
@@ -1889,6 +1891,13 @@ def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:
                 if e["kind"] == "relative":
                     rel = RELATION.get(e["name"])
                     base = pb
+                    hand = MANUAL_RELATIVES.get((prev, rel)) if prev else None
+                    if hand:                                      # an uncle, a mother, a grandfather by the mother: read by hand (data/relatives.json)
+                        e["auto"] = dict(id=hand, rule="relative_by_hand", n=1, tot=1, src="relative_by_hand", prec=0.99)
+                        e.pop("sugg", None)
+                        n += 1
+                        changed += 1
+                        continue
                     if base is None or any(c.get("derived") for c in e["cands"]) or rel not in ("father", "grandfather"):
                         continue
                     weak = None
