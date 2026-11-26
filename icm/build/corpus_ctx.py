@@ -13,8 +13,12 @@ and keeps a context that is one person in at least 95% of at least 3 places in a
 itself partly automatic. A neighbour counts only when it is settled, so a suggestion never rests on another suggestion; the places a
 frag («وقال», a sigla) stands between are skipped.
 
+The same is counted inside one book and inside one author's books («محمد» in the Wafi is al-Attar, «الضحاك» in Ibn Abi Shayba is b. Muzahim):
+a book (or author) context is kept at 2 places and 90% (name alone: 3 and 95%), the author's at 3 and 95%, and each tier's precision is measured
+leaving the place itself out. The book's own usage is read first and the corpus-wide one after it.
+
     available() / key() / meta()
-    lookup(k, p, n) -> {id, rule, n, tot, prec} | None      (p, n: settled person ids or None; "^" / "$" at the ends of a chain)
+    lookup(k, p, n, book=None, author=None) -> {id, rule, n, tot, prec} | None      (p, n: settled person ids or None; "^" / "$" at the ends of a chain)
 """
 from __future__ import annotations
 
@@ -31,6 +35,9 @@ from .. import config
 from ..names import hkey
 
 NEED, SHARE, BOOKS = 3, 0.95, 2
+SCOPE_NEED = {"book_pn": (2, 0.9), "book_p": (2, 0.9), "book_n": (2, 0.9), "book_name": (3, 0.95),
+              "author_pn": (3, 0.95), "author_p": (3, 0.95), "author_n": (3, 0.95), "author_name": (3, 0.95)}
+SCOPE_ORDER = ("book_pn", "book_p", "book_n", "book_name", "author_pn", "author_p", "author_n", "author_name")
 _local = threading.local()
 
 
@@ -81,17 +88,36 @@ def key() -> str:
     return str(meta().get("built") or "")
 
 
-def lookup(k: str, p, n) -> Optional[dict]:
+def _scoped(c, prec, tier, scope, k, p, n):
+    parts = {"pn": (k, p, n), "p": (k, p), "n": (k, n), "name": (k,)}[tier.split("_", 1)[1]]
+    if any(x is None for x in parts[1:]):
+        return None
+    r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, scope, *parts),)).fetchone()
+    return dict(id=r[0], rule=tier, n=r[1], tot=r[2], prec=prec.get(tier)) if r else None
+
+
+def lookup(k: str, p, n, book=None, author=None) -> Optional[dict]:
     c = _conn()
     if c is None or not k:
         return None
     prec = meta().get("prec") or {}
-    for tier, parts in (("pn", (k, p, n)), ("p", (k, p)), ("n", (k, n))):
-        if any(x is None for x in parts[1:]):
+    scopes = {"book": book, "author": author}
+    # the book's own usage first, then the corpus-wide one, then the book / author on the name alone
+    seq = ["book_pn", "pn", "book_p", "p", "book_n", "n", "book_name", "author_pn", "author_p", "author_n", "author_name"]
+    for tier in seq:
+        if tier in ("pn", "p", "n"):
+            parts = {"pn": (k, p, n), "p": (k, p), "n": (k, n)}[tier]
+            if any(x is None for x in parts[1:]):
+                continue
+            r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, *parts),)).fetchone()
+            if r:
+                return dict(id=r[0], rule="corpus_" + tier, n=r[1], tot=r[2], prec=prec.get(tier))
             continue
-        r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, *parts),)).fetchone()
-        if r:
-            return dict(id=r[0], rule="corpus_" + tier, n=r[1], tot=r[2], prec=prec.get(tier))
+        scope = scopes[tier.split("_", 1)[0]]
+        if scope:
+            got = _scoped(c, prec, tier, scope, k, p, n)
+            if got:
+                return got
     return None
 
 
@@ -116,6 +142,86 @@ def _contexts(pl, i):
     if n is not None:
         out.append(("n", (k, n)))
     return out
+
+
+def _scoped_build(chains, book, log):
+    """Contexts inside one book and inside one author's books: (rows for ``ctx``, {tier: precision}, {tier: places measured})."""
+    from ..corpus import books_meta
+    bm = books_meta()
+    author = {b: "A:" + a for b in set(book.values()) for a in [(bm.get(b) or {}).get("author")] if a}
+    cnt: Dict[int, Dict[str, int]] = {}
+    info: Dict[int, tuple] = {}
+
+    def add(tier, scope, parts, pid):
+        h = hkey("v02", tier, scope, *parts)
+        d = cnt.get(h)
+        if d is None:
+            cnt[h] = d = {}
+            info[h] = tier
+        d[pid] = d.get(pid, 0) + 1
+
+    def contexts(pl, i):
+        k = pl[i][0]
+        p = pl[i - 1][1] if i else "^"
+        n = pl[i + 1][1] if i + 1 < len(pl) else "$"
+        out = []
+        if p is not None and n is not None:
+            out.append(("pn", (k, p, n)))
+        if p is not None:
+            out.append(("p", (k, p)))
+        if n is not None:
+            out.append(("n", (k, n)))
+        out.append(("name", (k,)))
+        return out
+
+    for (h, _), pl in chains.items():
+        b = book.get(h)
+        a = author.get(b)
+        for i, (k, pid, kind) in enumerate(pl):
+            if pid and kind == "name" and k:
+                for tier, parts in contexts(pl, i):
+                    add("book_" + tier, b, parts, pid)
+                    if a:
+                        add("author_" + tier, a, parts, pid)
+    log(f"{len(cnt)} book / author contexts")
+
+    def predict(h, tier, own):
+        d = cnt.get(h)
+        if not d:
+            return None
+        need, share = SCOPE_NEED[tier]
+        tot = sum(d.values()) - (1 if own else 0)
+        if tot < need:
+            return None
+        pid, top = max(((v - (1 if own == p else 0), p) for p, v in d.items()))[::-1]
+        return (pid, top, tot) if top / tot >= share else None
+
+    right, seen = collections.Counter(), collections.Counter()     # leaving the place itself out, every 5th chain
+    for (h, _), pl in itertools.islice(chains.items(), 0, None, 5):
+        b = book.get(h)
+        a = author.get(b)
+        for i, (k, pid, kind) in enumerate(pl):
+            if not (pid and kind == "name" and k):
+                continue
+            ctx = dict(contexts(pl, i))
+            for tier in SCOPE_ORDER:
+                scope = b if tier.startswith("book") else a
+                parts = ctx.get(tier.split("_", 1)[1])
+                if not scope or parts is None:
+                    continue
+                got = predict(hkey("v02", tier, scope, *parts), tier, pid)
+                if got:
+                    seen[tier] += 1
+                    right[tier] += got[0] == pid
+                    break
+    prec = {t: round(right[t] / seen[t], 4) for t in seen}
+    log(f"leave-one-out precision of the book / author tiers {prec} over {dict(seen)}")
+    rows = []
+    for h, d in cnt.items():
+        got = predict(h, info[h], None)
+        if got:
+            rows.append((h, info[h], got[0], got[1], got[2]))
+    return rows, prec, dict(seen)
 
 
 def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> dict:
@@ -162,6 +268,9 @@ def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> di
                         break
     prec = {t: round(right[t] / seen[t], 4) for t in seen}
     log(f"leave-book-out precision {prec} over {dict(seen)}")
+    scoped_rows, sprec, sseen = _scoped_build(chains, book, log)
+    prec.update(sprec)
+    seen.update(sseen)
     tmp = dst + ".tmp"
     if os.path.exists(tmp):
         os.remove(tmp)
@@ -173,6 +282,7 @@ def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> di
         got = predict(cx)
         if got:
             rows.append((hkey("v02", cx[0], *cx[1:]), cx[0], got[0], got[1], got[2]))
+    rows += scoped_rows
     out.executemany("insert or replace into ctx values (?,?,?,?,?)", rows)
     m = dict(built=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), contexts=len(rows), prec=prec, seen=dict(seen),
              need=NEED, share=SHARE, books=BOOKS)

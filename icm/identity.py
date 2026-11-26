@@ -1002,9 +1002,9 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                     n_auto += 1
     n_auto += _pattern_rules(rows, trad)                       # the recurrent shapes the names left open
     _cited_sources(rows, trad)
-    _book_names(rows)
+    _corpus_ctx(rows)                                         # the book's / author's own usage, then the whole corpus's
+    _book_names(rows)                                         # a name settled in this slice of a book, when the tables have nothing
     _joint(rows, trad)
-    _corpus_ctx(rows)
     _book_rules(rows)
     n_auto += _neighbour_links(rows, trad, wk)
     for ch, _, places, _ in rows:
@@ -1428,6 +1428,15 @@ SUGG_FA["corpus_p"] = "در کلِ پیکره، همین نام پس از همی
 SUGG_FA["corpus_n"] = "در کلِ پیکره، همین نام پیش از همین همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و دو کتاب (≥۹۵٪) همین شخص است"
 
 
+SUGG_FA["book_pn"] = "در همین کتاب، این نام میان همین دو همسایه‌ی تعیین‌شده در دست‌کم ۲ جا و ۹۰٪ همین شخص است"
+SUGG_FA["book_p"] = "در همین کتاب، این نام پس از همین همسایه‌ی تعیین‌شده در دست‌کم ۲ جا و ۹۰٪ همین شخص است («محمد» پس از «بعض أصحابنا» در الوافی)"
+SUGG_FA["book_n"] = "در همین کتاب، این نام پیش از همین همسایه‌ی تعیین‌شده در دست‌کم ۲ جا و ۹۰٪ همین شخص است («الضحاك» در مصنف ابن أبي شيبة)"
+SUGG_FA["author_pn"] = "در کتاب‌های همین نویسنده، این نام میان همین دو همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و ۹۵٪ همین شخص است"
+SUGG_FA["author_p"] = "در کتاب‌های همین نویسنده، این نام پس از همین همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و ۹۵٪ همین شخص است"
+SUGG_FA["author_n"] = "در کتاب‌های همین نویسنده، این نام پیش از همین همسایه‌ی تعیین‌شده در دست‌کم ۳ جا و ۹۵٪ همین شخص است"
+SUGG_FA["author_name"] = "در کتاب‌های همین نویسنده، این نام در دست‌کم ۳ جای تعیین‌شده و ۹۵٪ آن‌ها همین شخص است"
+
+
 def _corpus_ctx(rows) -> int:
     """A written name beside settled neighbours that v02's own settled places (``icm/build/corpus_ctx.py``) read as one person every time
     (at least 3 places in 2 books, 95%): that person, a suggestion (``corpus_pn`` / ``corpus_p`` / ``corpus_n``; measured leaving each book
@@ -1435,7 +1444,11 @@ def _corpus_ctx(rows) -> int:
     if not corpus_ctx.available():
         return 0
     n = 0
+    metas = corpus.books_meta()
     for ch, rec, places, ks in rows:
+        book = (rec or {}).get("book")
+        author = (metas.get(book) or {}).get("author")
+        author = "A:" + author if author else None
         live = [j for j, e in enumerate(places) if not e.get("frag")]
         pos = {j: t for t, j in enumerate(live)}
         for j in live:
@@ -1445,7 +1458,7 @@ def _corpus_ctx(rows) -> int:
             t = pos[j]
             p = _vouch(places[live[t - 1]]) if t else "^"
             nx = _vouch(places[live[t + 1]]) if t + 1 < len(live) else "$"
-            got = corpus_ctx.lookup(ks[j], p, nx)
+            got = corpus_ctx.lookup(ks[j], p, nx, book, author)
             if got:
                 e["sugg"] = dict(id=got["id"], rule=got["rule"], n=got["n"], tot=got["tot"], src="corpus", prec=got["prec"])
                 n += 1

@@ -589,7 +589,7 @@ def test_a_name_beside_settled_neighbours_that_the_corpus_reads_as_one_person_is
     seen = []
     identity.corpus_ctx.available = lambda: True
 
-    def look(k, p, n):
+    def look(k, p, n, book=None, author=None):
         seen.append((k, p, n))
         return dict(id="noor:7", rule="corpus_pn", n=5, tot=5, prec=0.997) if (k, p, n) == ("سفيان", "noor:1", "noor:2") else None
     identity.corpus_ctx.lookup = look
@@ -603,6 +603,34 @@ def test_a_name_beside_settled_neighbours_that_the_corpus_reads_as_one_person_is
         identity.corpus_ctx.available, identity.corpus_ctx.lookup = old
     assert n == 1 and mid["sugg"]["id"] == "noor:7" and mid["sugg"]["rule"] == "corpus_pn" and not mid.get("auto")
     assert ("سفيان", "noor:1", "noor:2") in seen                                # (the frag between them is skipped)
+
+
+def test_a_name_is_read_by_its_own_book_and_then_by_the_authors_books(tmp_path):
+    import sqlite3
+    from icm import config, corpus
+    from icm.build import corpus_ctx as cc
+    src = str(tmp_path / "v02.sqlite")
+    db = sqlite3.connect(src)
+    db.executescript("create table hadith(book text); create table chain_narrator(hrow int, aid text, seq int, role text, k text, pid text, tier text, kind text);")
+    books = {1: "b1", 2: "b1", 3: "b3", 4: "b3"}                          # b1 and b3 are one author's
+    for h, b in books.items():
+        db.execute("insert into hadith values (?)", (b,))
+        for seq, (k, pid, tier) in enumerate([("علي بن ابراهيم", "noor:1", "exact"), ("محمد", f"noor:{9 if b == 'b1' else 8}", "auto"), ("ابو بصير", "noor:2", "exact")]):
+            db.execute("insert into chain_narrator values (?,?,?,?,?,?,?,?)", (h, "a", seq, "narrator", k, pid, tier, "name"))
+    db.commit()
+    old = (config.NAMES_DB, corpus._books_meta)
+    config.NAMES_DB = str(tmp_path / "names.sqlite")
+    corpus._books_meta = {"b1": dict(author="س"), "b3": dict(author="س"), "b9": dict(author="س"), "b7": dict(author="ص")}
+    try:
+        cc.build(src=src, log=lambda *a: None)
+        got = cc.lookup("محمد", "noor:1", "noor:2", "b1", "A:س")
+        assert got["id"] == "noor:9" and got["rule"] == "book_pn"
+        assert cc.lookup("محمد", "noor:1", "noor:2", "b7", "A:ص") is None                        # another book of another author says nothing
+        assert cc.lookup("محمد", "noor:1", "noor:2", "b9", "A:س") is None                         # the author's books disagree (b1: 9, b3: 8)
+        assert cc.lookup("علي بن ابراهيم", "^", "noor:2", "b1", "A:س")["rule"] == "book_p"            # (the start of a chain is a neighbour too)
+    finally:
+        config.NAMES_DB, corpus._books_meta = old
+        cc._META.clear()
 
 
 def test_kulaynis_group_is_named_by_the_person_it_is_said_from():
