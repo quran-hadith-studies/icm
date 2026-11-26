@@ -46,6 +46,28 @@ def key_of(author: str, death) -> str:
     return " ".join(sorted(set(toks(author)))) + "|" + str(int(death) if death else "")
 
 
+ALIASES_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "author_aliases.json")
+
+
+def alias_groups(path: Optional[str] = None) -> list:
+    """The hand list of catalogue spellings that are one author (``data/author_aliases.json``), as lists of table keys."""
+    try:
+        groups = json.load(open(path or ALIASES_JSON, encoding="utf-8"))["groups"]
+    except (FileNotFoundError, KeyError, ValueError):
+        return []
+    out = []
+    for g in groups:
+        ks = []
+        for sp in g.get("spellings") or []:
+            author, _, death = sp.rpartition("|")
+            k = key_of(author, death)
+            if author and k not in ks:
+                ks.append(k)
+        if len(ks) > 1:
+            out.append(ks)
+    return out
+
+
 def noor_deaths() -> Dict[int, Set[float]]:
     """{ravi_id: {death years}} from Noor itself, the rijal books and WikiShia."""
     global _noor
@@ -100,8 +122,9 @@ def key() -> str:
 
 
 def lookup(author: Optional[str], death) -> Optional[dict]:
-    """The sure link of an author as a catalogue wrote him with the death year it gives; None when there is none."""
-    if not author or not death:
+    """The sure link of an author as a catalogue wrote him with the death year it gives; None when there is none. An author the
+    catalogue gives no year has a link only when a person made it by hand (``icm/data/author_overrides.json``, key «<author>|»)."""
+    if not author:
         return None
     rec = table().get(key_of(author, death))
     return rec if rec and rec.get("ids") else None

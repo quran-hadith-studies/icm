@@ -21,6 +21,7 @@ OpenITI's author list and muslimscholars.info; the last two have no ICM ids, the
 
 ``icm/data/author_overrides.json`` holds links made by hand, for the people the check cannot decide (no or wrong death year in
 the database, a title in the name); each says what was checked, and it applies only to an author that is not already linked.
+An author whose catalogue entry has no death year can only be linked there (key «<author>|»).
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from collections import Counter, defaultdict
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from .. import config
-from ..authors import AUTHORS_JSON, key_of, noor_deaths, toks
+from ..authors import AUTHORS_JSON, alias_groups, key_of, noor_deaths, toks
 
 OVERRIDES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "author_overrides.json")
 OUT = AUTHORS_JSON
@@ -280,8 +281,24 @@ def _overrides() -> Dict[str, dict]:
             out[k] = dict(ids=ids, note=v["note"])
         else:
             author, _, death = k.rpartition("|")
-            out[key_of(author, death)] = dict(ids=ids, note=v["note"])
+            out[key_of(author, death)] = dict(ids=ids, note=v["note"], author=author, death=death)
     return out
+
+
+def spread_aliases(res: Dict[str, dict], groups: List[List[str]]) -> int:
+    """Spellings that are one author (``data/author_aliases.json``): the link one of them has holds for the others, when the linked
+    spellings agree on the person. Returns the number of spellings that got a link."""
+    n = 0
+    for ks in groups:
+        linked = {tuple(res[k]["ids"]) for k in ks if k in res and res[k]["ids"]}
+        if len(linked) != 1:
+            continue
+        src = next(k for k in ks if k in res and res[k]["ids"])
+        for k in ks:
+            if k in res and not res[k]["ids"]:
+                res[k].update(ids=list(res[src]["ids"]), by=f"alias of «{res[src]['author']}»", by_name=[], by_words=[])
+                n += 1
+    return n
 
 
 def run(dst: str = OUT) -> None:
@@ -344,6 +361,16 @@ def run(dst: str = OUT) -> None:
         res[key] = rec
         if not rec["ids"]:
             review.append(rec)
+    # an author the catalogue gives no death year («أبو عيسى محمد الترمذي» of sunnah.com's Jami') is never checked above; a hand link is
+    # all that can say who he is (key «<author>|», see icm.authors.lookup)
+    cat = Counter(key_of(v["author"], None) for v in json.load(open(config.BOOKS_META, encoding="utf-8")).values()
+                  if v.get("author") and not v.get("death") and toks(v["author"]))
+    for key, h in hand.items():
+        if key.endswith("|") and key not in res and not key.startswith("openiti:"):
+            res[key] = dict(author=h["author"], death=None, n_books=cat.get(key, 0), ids=h["ids"], known=[], ambiguous={},
+                            by="hand: " + h["note"], by_name=[], by_words=[])
+    spread_aliases(res, alias_groups())
+    review = [r for r in review if not r["ids"]]
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     json.dump(dict(authors=res), open(dst, "w", encoding="utf-8"), ensure_ascii=False)
     with open(REVIEW, "w", encoding="utf-8") as f:

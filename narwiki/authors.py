@@ -6,6 +6,7 @@ those that Noor or the knowledge graph know (name and death year agree with one 
 
     name     the spelling used by most books (``family، given`` turned into ``given family``)
     alias    the other spellings of the same author (spellings with the same death year and one name inside the other are one author)
+             and the spellings joined by hand in ``icm/data/author_aliases.json`` («الحر العاملي» / «حر عاملی، محمد بن حسن»)
     death    the hijri year of the books' author
     note     how many books, and the first titles
     ext      ``author:<key>`` for every spelling (``icm.authors.key_of``), ``openiti:<id>`` when OpenITI knows him
@@ -85,7 +86,7 @@ def _existing(clusters, window: int = 3):
 
 
 def plan(authors_path: str, books_path: str, with_databases: bool = True) -> dict:
-    from icm.authors import key_of, toks
+    from icm.authors import alias_groups, key_of, toks
     table = json.load(open(authors_path, encoding="utf-8"))["authors"]
     books = json.load(open(books_path, encoding="utf-8"))
     titles: Dict[str, list] = defaultdict(list)
@@ -121,6 +122,10 @@ def plan(authors_path: str, books_path: str, with_databases: bool = True) -> dic
                     shared_known = set(cand[a]["known"]) & set(cand[b]["known"])
                     if shared_known or (s and s <= t and any(x not in COMMON and len(x) >= (4 if len(s) >= 2 else 5) for x in s)):
                         parent[find(a)] = find(b)
+    for ks in alias_groups():                              # spellings a person joined by hand: Arabic and Persian forms, a differing year
+        ks = [k for k in ks if k in cand]
+        for k in ks[1:]:
+            parent[find(k)] = find(ks[0])
     groups: Dict[str, list] = defaultdict(list)
     for k in cand:
         groups[find(k)].append(k)

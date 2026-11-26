@@ -1,5 +1,5 @@
 """Book authors: a link to a narrator-database person only when name and death year agree with exactly one person."""
-import os, sys
+import json, os, sys
 from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from icm import authors, identity
@@ -172,3 +172,40 @@ def test_every_word_of_the_authors_name_in_one_persons_is_a_weaker_suggestion(mo
     assert [p.id for p in src.contained(build.forms("عبد الله بن مسلم الدينوري"), 276)] == ["noor:2"]      # the one who died in 330 is left out
     monkeypatch.setattr(authors, "_table", {authors.key_of("ابن قتيبة الدينوري", 276): dict(ids=[], by_words=["noor:2"])})
     assert authors.words_link("ابن قتيبة الدينوري", 276) == "noor:2" and authors.name_link("ابن قتيبة الدينوري", 276) is None
+
+
+def test_an_author_without_a_death_year_is_linked_only_by_a_hand_link(monkeypatch):
+    """sunnah.com's «أبو عيسى محمد الترمذي» has no year: the name + death check never runs; ``author_overrides.json`` key «<author>|»."""
+    table = {authors.key_of("أبو عيسى محمد الترمذي", None): dict(ids=["kg:30371"], by="hand: …"),
+             authors.key_of("الشيخ الصدوق", 381): dict(ids=["noor:5507"], by="name+death")}
+    monkeypatch.setattr(authors, "table", lambda: table)
+    assert authors.lookup("أبو عيسى محمد الترمذي", None)["ids"] == ["kg:30371"]
+    assert authors.lookup("الشيخ الصدوق", None) is None                         # linked with its year only
+    assert authors.lookup("الشيخ الصدوق", 381)["ids"] == ["noor:5507"]
+    assert authors.lookup("", None) is None and authors.lookup(None, 381) is None
+
+
+def test_the_hand_links_of_authors_are_well_formed():
+    import json, os
+    d = json.load(open(os.path.join(os.path.dirname(authors.__file__), "data", "author_overrides.json"), encoding="utf-8"))
+    rows = {k: v for k, v in d.items() if not k.startswith("_")}
+    assert len(rows) > 150
+    for k, v in rows.items():
+        assert v.get("note") and len([x for x in ("noor", "kg") if x in v]) == 1 and isinstance(v.get("noor", v.get("kg")), int), k
+        assert k.startswith("openiti:") or "|" in k, k
+
+
+def test_spellings_joined_by_hand_share_the_link_one_of_them_has(tmp_path):
+    from icm.build import authors as build_authors
+    (tmp_path / "al.json").write_text(json.dumps(dict(groups=[dict(who="x", spellings=["ابن المشهدي|610", "محمد بن جعفر المشهدي|550", "فلان|"]),
+                                                              dict(who="y", spellings=["الف|1", "ب|2"])]), ensure_ascii=False))
+    groups = authors.alias_groups(str(tmp_path / "al.json"))
+    assert groups == [[authors.key_of("ابن المشهدي", 610), authors.key_of("محمد بن جعفر المشهدي", 550), authors.key_of("فلان", None)],
+                      [authors.key_of("الف", 1), authors.key_of("ب", 2)]]
+    rec = lambda a, ids=(): dict(author=a, ids=list(ids), by=None, by_name=["noor:9"], by_words=[])
+    res = {groups[0][0]: rec("ابن المشهدي", ["noor:5192"]), groups[0][1]: rec("محمد بن جعفر المشهدي"),
+           groups[1][0]: rec("الف", ["noor:1"]), groups[1][1]: rec("ب", ["noor:2"])}
+    assert build_authors.spread_aliases(res, groups) == 1
+    assert res[groups[0][1]]["ids"] == ["noor:5192"] and res[groups[0][1]]["by"].startswith("alias of") and res[groups[0][1]]["by_name"] == []
+    assert res[groups[1][0]]["ids"] == ["noor:1"] and res[groups[1][1]]["ids"] == ["noor:2"]      # two linked spellings that disagree: untouched
+    assert authors.alias_groups(str(tmp_path / "none.json")) == []

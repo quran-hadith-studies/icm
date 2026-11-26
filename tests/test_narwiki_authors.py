@@ -68,3 +68,18 @@ def test_the_catalogue_adds_its_facts_to_the_person_a_database_holds_for_a_surel
     assert nw_authors.enrich_apply(c, items) == 1
     assert {f["source"] for f in store.fields_of(c, pid) if f["field"] == "death_lo"} == {"books"}
     assert nw_authors.enrich_plan(c, str(tmp_path / "authors.json"), str(tmp_path / "books.json")) == []        # once is enough
+
+
+def test_spellings_joined_by_hand_are_one_person_though_the_catalogues_years_differ(tmp_path, monkeypatch):
+    rec = lambda a, d, n: dict(author=a, death=d, n_books=n, ids=[], known=[], ambiguous={}, by=None, by_name=[])
+    table = {key_of("العلامة المجلسي", 1111): rec("العلامة المجلسي", 1111, 141), key_of("مجلسی، محمدباقر بن محمدتقی", 1110): rec("مجلسی، محمدباقر بن محمدتقی", 1110, 7),
+             key_of("الحر العاملي", 1104): rec("الحر العاملي", 1104, 55)}
+    (tmp_path / "authors.json").write_text(json.dumps(dict(authors=table), ensure_ascii=False))
+    (tmp_path / "books.json").write_text("{}")
+    a, b = str(tmp_path / "authors.json"), str(tmp_path / "books.json")
+    monkeypatch.setattr(authors, "ALIASES_JSON", str(tmp_path / "none.json"))
+    assert len(nw_authors.plan(a, b, with_databases=False)["persons"]) == 3
+    (tmp_path / "al.json").write_text(json.dumps(dict(groups=[dict(who="al-Majlisi", spellings=["العلامة المجلسي|1111", "مجلسی، محمدباقر بن محمدتقی|1110"])]), ensure_ascii=False))
+    monkeypatch.setattr(authors, "ALIASES_JSON", str(tmp_path / "al.json"))
+    ps = nw_authors.plan(a, b, with_databases=False)["persons"]
+    assert len(ps) == 2 and ps[0]["name"] == "العلامة المجلسي" and ps[0]["n_books"] == 148 and len(ps[0]["keys"]) == 2
