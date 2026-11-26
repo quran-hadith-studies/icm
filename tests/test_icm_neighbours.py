@@ -892,3 +892,32 @@ def test_family_a_key_that_leans_only_on_the_chains_end_holds_inside_its_book():
     one["exact"] = "noor:3902"
     idx = identity._family_index([([one], ["علي"], "nahj")])
     assert identity._family(idx, "علي", "^", "$", "other") is None and identity._family(idx, "علي", "^", "$", "nahj")["id"] == "noor:3902"
+
+
+def test_a_full_name_settled_once_elsewhere_in_its_book_or_twice_in_the_corpus_is_that_person(tmp_path):
+    import sqlite3
+    from icm import config, corpus
+    from icm.build import corpus_ctx as cc
+    src = str(tmp_path / "v02.sqlite")
+    db = sqlite3.connect(src)
+    db.executescript("create table hadith(book text); create table chain_narrator(hrow int, aid text, seq int, role text, k text, pid text, tier text, kind text);")
+    rows = {1: ("b1", "حماد بن اعين الصايغ", "kg:5"), 2: ("b2", "عمر بن محمد بن معمر", "kg:6"), 3: ("b2", "عمر بن محمد بن معمر", "kg:6"),
+            4: ("b3", "ابو بصير", "kg:7"), 5: ("b4", "سعد بن طريف الاسكاف", "kg:8"), 6: ("b4", "سعد بن طريف الاسكاف", "kg:9")}
+    for h, (b, k, pid) in rows.items():
+        db.execute("insert into hadith values (?)", (b,))
+        db.execute("insert into chain_narrator values (?,?,?,?,?,?,?,?)", (h, "a", 0, "narrator", k, pid, "auto", "name"))
+    db.commit()
+    old = (config.NAMES_DB, corpus._books_meta)
+    config.NAMES_DB = str(tmp_path / "names.sqlite")
+    corpus._books_meta = {}
+    try:
+        cc.build(src=src, log=lambda *a: None)
+        got = cc.lookup("حماد بن اعين الصايغ", None, None, "b1")
+        assert got["id"] == "kg:5" and got["rule"] == "book_full"                   # once in its own book
+        assert cc.lookup("حماد بن اعين الصايغ", None, None, "b9") is None             # once is not enough for another book
+        assert cc.lookup("عمر بن محمد بن معمر", None, None, "b9")["rule"] == "corpus_full"   # twice, always the same man
+        assert cc.lookup("ابو بصير", None, None, "b3") is None                        # two words are no full name
+        assert cc.lookup("سعد بن طريف الاسكاف", None, None, "b4") is None             # the book reads it as two men
+    finally:
+        config.NAMES_DB, corpus._books_meta = old
+        cc._META.clear()

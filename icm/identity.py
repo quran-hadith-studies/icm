@@ -29,7 +29,7 @@ from collections import Counter, defaultdict
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from narrators.common import STOP, bare, name_tokens
-from . import authors, config, corpus, hadithai, names, narrator_versions, neighbours, sanad_parse
+from . import authors, config, corpus, hadithai, names, narrator_versions, neighbours, sanad_parse, widefit
 from .build import corpus_ctx
 from .text import norm, strip_tags, token_offsets, tokens
 
@@ -1063,6 +1063,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _joint(rows, trad)
     _book_rules(rows)
     n_auto += _clear_lead_links(rows)                           # a name only one database person fits word for word
+    n_auto += _wide_lead_links(rows, trad, wk)                  # a full name against every field both databases hold of a person
     n_auto += _neighbour_links(rows, trad, wk)
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
     for ch, _, places, _ in rows:
@@ -1152,6 +1153,34 @@ def _clear_lead_links(rows) -> int:
             if top and (not e.get("amb") or top["id"] in e["amb"]):
                 e["auto"] = dict(id=top["id"], rule="clear_lead", n=1, tot=1, src="clear_lead", prec=0.99)
                 n += 1
+    return n
+
+
+AUTO_SRC_FA["wide_lead"] = ("نامِ کامل تنها با یک شخص در دو پایگاه می‌خواند: نام و پدر و دست‌کم یک جدّ (یا در مجموع چهار واژه) به ترتیب در نام، "
+                            "نسبت یا پیشه‌ی ثبت‌شده‌ی او هست؛ لقب و کنیه‌ی آغازِ نام کنار گذاشته شده و اگر پایگاهِ همین سنت کسی را نداشت پایگاهِ دیگر خوانده شده است")
+SUGG_FA["wide_lead_weak"] = "نام و پدر و یک نسبت یا پیشه‌ی «{name}» تنها با این شخص در دو پایگاه می‌خواند (سه واژه: کمتر از آن‌که خودکار پذیرفته شود)"
+
+
+def _wide_lead_links(rows, trad: Dict[str, str], wk: dict) -> int:
+    """The places nothing settled whose full name is one person by ``widefit.lead``: ``e["auto"]`` with rule ``wide_lead`` when the
+    fit is strong, the suggestion ``wide_lead_weak`` when it is his name, his father and one nisba. A suggestion of another person
+    stands in its way, as for ``clear_lead``; so does the wiki's refusal of this reading."""
+    n = 0
+    for ch, _, places, ks in rows:
+        t = "sunni" if (trad.get(ch["wid"]) or ch.get("tradition") or "shia") == "sunni" else "shia"
+        for e, k in zip(places, ks):
+            if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] != "name":
+                continue
+            parts = clean_parts(e.get("raw") or e["name"])
+            top = widefit.lead(parts[0] if parts else e["name"], t)
+            if not top or (e.get("sugg") and e["sugg"]["id"] != top["id"]) or (e.get("amb") and top["id"] not in e["amb"]) \
+                    or (k, top["id"]) in wk["rejected"]:
+                continue
+            if top["strong"]:
+                e["auto"] = dict(id=top["id"], rule="wide_lead", n=1, tot=1, src="wide_lead", prec=widefit.STRONG_PREC)
+                n += 1
+            elif not e.get("sugg"):
+                e["sugg"] = dict(id=top["id"], rule="wide_lead_weak", src="wide_lead", prec=widefit.WEAK_PREC)
     return n
 
 
@@ -1638,6 +1667,8 @@ SUGG_FA["author_name"] = "در کتاب‌های همین نویسنده، ای�
 SUGG_FA["corpus_name"] = "در کلِ پیکره، این نام (بدون همسایه) در دست‌کم ۳ جای تعیین‌شده و دو کتاب، ۹۵٪ همین شخص است"
 SUGG_FA["corpus_wpn"] = "در کلِ پیکره، همین نام میان همین دو نامِ نوشته‌شده‌ی همسایه (که خودشان ممکن است باز باشند) در دست‌کم ۳ جا و دو کتاب (≥۹۵٪) همین شخص است"
 SUGG_FA["corpus_wp"] = "در کلِ پیکره، همین نام پس از همین نامِ نوشته‌شده‌ی همسایه در دست‌کم ۵ جا و دو کتاب (≥۹۸٪) همین شخص است"
+SUGG_FA["book_full"] = "همین نامِ کامل (سه واژه و بیشتر) در همین کتاب جای دیگری تعیین شده و همه‌جا همین شخص است"
+SUGG_FA["corpus_full"] = "همین نامِ کامل (سه واژه و بیشتر) در پیکره دست‌کم دو جا تعیین شده و همه‌جا همین شخص است"
 SUGG_FA["corpus_wn"] = "در کلِ پیکره، همین نام پیش از همین نامِ نوشته‌شده‌ی همسایه در دست‌کم ۵ جا و دو کتاب (≥۹۸٪) همین شخص است"
 HOP2_PREC = 0.95                        # a neighbour's own suggestion (they are 97-99% right) when it carries no number
 

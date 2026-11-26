@@ -37,10 +37,13 @@ from ..names import hkey
 
 NEED, SHARE, BOOKS = 3, 0.95, 2
 SCOPE_NEED = {"book_pn": (2, 0.9), "book_p": (2, 0.9), "book_n": (2, 0.9), "book_name": (3, 0.95),
-              "author_pn": (3, 0.95), "author_p": (3, 0.95), "author_n": (3, 0.95), "author_name": (3, 0.95)}
+              "author_pn": (3, 0.95), "author_p": (3, 0.95), "author_n": (3, 0.95), "author_name": (3, 0.95),
+              "book_full": (1, 1.0)}
+FULL_WORDS = 3                              # a name of three words and more («علي بن الجعد») says who he is: one settled place of it in the book is enough (book_full), two in the corpus (full)
 # the whole corpus, no settled neighbour needed: the name alone, and with the neighbours' *written* names (a neighbour that is itself open)
-EXTRA_NEED = {"name": (3, 0.95), "wpn": (3, 0.95), "wp": (5, 0.98), "wn": (5, 0.98)}
-SCOPE_ORDER = ("book_pn", "book_p", "book_n", "book_name", "author_pn", "author_p", "author_n", "author_name")
+EXTRA_NEED = {"name": (3, 0.95), "wpn": (3, 0.95), "wp": (5, 0.98), "wn": (5, 0.98), "full": (2, 1.0)}
+EXTRA_BOOKS = {"full": 1}                   # (the other tiers: BOOKS)
+SCOPE_ORDER = ("book_pn", "book_p", "book_n", "book_name", "author_pn", "author_p", "author_n", "author_name", "book_full")
 _local = threading.local()
 
 
@@ -92,8 +95,8 @@ def key() -> str:
 
 
 def _scoped(c, prec, tier, scope, k, p, n):
-    parts = {"pn": (k, p, n), "p": (k, p), "n": (k, n), "name": (k,)}[tier.split("_", 1)[1]]
-    if any(x is None for x in parts[1:]):
+    parts = {"pn": (k, p, n), "p": (k, p), "n": (k, n), "name": (k,), "full": (k,)}[tier.split("_", 1)[1]]
+    if any(x is None for x in parts[1:]) or (tier == "book_full" and len(k.split()) < FULL_WORDS):
         return None
     r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, scope, *parts),)).fetchone()
     return dict(id=r[0], rule=tier, n=r[1], tot=r[2], prec=prec.get(tier)) if r else None
@@ -106,7 +109,8 @@ def lookup(k: str, p, n, book=None, author=None, pk=None, nk=None) -> Optional[d
     prec = meta().get("prec") or {}
     scopes = {"book": book, "author": author}
     # the book's own usage first, then the corpus-wide one, then the book / author on the name alone
-    seq = ["book_pn", "pn", "book_p", "p", "book_n", "n", "wpn", "book_name", "author_pn", "author_p", "author_n", "name", "author_name", "wp", "wn"]
+    seq = ["book_pn", "pn", "book_p", "p", "book_n", "n", "wpn", "book_name", "author_pn", "author_p", "author_n", "name", "author_name", "wp", "wn",
+           "book_full", "full"]
     for tier in seq:
         if tier in ("pn", "p", "n"):
             parts = {"pn": (k, p, n), "p": (k, p), "n": (k, n)}[tier]
@@ -117,8 +121,8 @@ def lookup(k: str, p, n, book=None, author=None, pk=None, nk=None) -> Optional[d
                 return dict(id=r[0], rule="corpus_" + tier, n=r[1], tot=r[2], prec=prec.get(tier))
             continue
         if tier in EXTRA_NEED:
-            parts = {"name": (k,), "wpn": (k, pk, nk), "wp": (k, pk), "wn": (k, nk)}[tier]
-            if any(x is None for x in parts):
+            parts = {"name": (k,), "wpn": (k, pk, nk), "wp": (k, pk), "wn": (k, nk), "full": (k,)}[tier]
+            if any(x is None for x in parts) or (tier == "full" and len(k.split()) < FULL_WORDS):
                 continue
             r = c.execute("select pid, sup, tot from ctx where h=?", (hkey("v02", tier, *parts),)).fetchone()
             if r:
@@ -183,6 +187,8 @@ def _scoped_build(chains, book, log):
         if n is not None:
             out.append(("n", (k, n)))
         out.append(("name", (k,)))
+        if len(k.split()) >= FULL_WORDS:
+            out.append(("full", (k,)))
         return out
 
     for (h, _), pl in chains.items():
@@ -192,7 +198,7 @@ def _scoped_build(chains, book, log):
             if pid and kind == "name" and k:
                 for tier, parts in contexts(pl, i):
                     add("book_" + tier, b, parts, pid)
-                    if a:
+                    if a and tier != "full":
                         add("author_" + tier, a, parts, pid)
     log(f"{len(cnt)} book / author contexts")
 
@@ -247,16 +253,16 @@ def _extra_build(chains, book, log):
             k = pl[i][0]
             pk = pl[i - 1][0] if i else "^"
             nk = pl[i + 1][0] if i + 1 < len(pl) else "$"
-            return {"name": (k,), "wpn": (k, pk, nk), "wp": (k, pk), "wn": (k, nk)}[t or tier]
+            return {"name": (k,), "wpn": (k, pk, nk), "wp": (k, pk), "wn": (k, nk), "full": (k,)}[t or tier]
 
         for (h, _), pl in chains.items():
             b = book.get(h)
             for i, (k, pid, kind) in enumerate(pl):
-                if pid and kind == "name" and k:
+                if pid and kind == "name" and k and (tier != "full" or len(k.split()) >= FULL_WORDS):
                     d = cnt.setdefault(hkey("v02", tier, *parts_of(pl, i)), {})
                     d[(b, pid)] = d.get((b, pid), 0) + 1
 
-        def predict(h, exclude, cnt=cnt, need=need, share=share):        # (bound now: the wpn one is used in later passes)
+        def predict(h, exclude, cnt=cnt, need=need, share=share, nbooks=EXTRA_BOOKS.get(tier, BOOKS)):        # (bound now: the wpn one is used in later passes)
             d = cnt.get(h)
             if not d:
                 return None
@@ -267,7 +273,7 @@ def _extra_build(chains, book, log):
                     tot[pid] = tot.get(pid, 0) + v
                     books.add(b)
             t = sum(tot.values())
-            if t < need or len(books) < BOOKS:
+            if t < need or len(books) < nbooks:
                 return None
             top, pid = max((v, p) for p, v in tot.items())
             return (pid, top, t) if top / t >= share else None
@@ -276,7 +282,7 @@ def _extra_build(chains, book, log):
         for (h, _), pl in itertools.islice(chains.items(), 0, None, 6):
             b = book.get(h)
             for i, (k, pid, kind) in enumerate(pl):
-                if pid and kind == "name" and k and len(k.split()) <= 3:
+                if pid and kind == "name" and k and (len(k.split()) <= 3 if tier != "full" else len(k.split()) >= FULL_WORDS):
                     if tier in ("wp", "wn") and wpn and wpn[0](hkey("v02", "wpn", *wpn[1](pl, i, "wpn")), b):
                         continue
                     got = predict(hkey("v02", tier, *parts_of(pl, i)), b)
