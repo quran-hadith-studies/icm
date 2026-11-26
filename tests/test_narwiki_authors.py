@@ -134,6 +134,9 @@ def test_narrators_read_by_hand_become_wiki_persons_once_with_an_id_that_comes_f
     pid = store.by_ext(c, "wiki", got["x"][5:])
     assert store.get_person(c, pid)["display_name"] == "جعفر بن محمد النيروسي" and "جعفر النيروسي" in [x["value"] for x in store.fields_of(c, pid)]
     assert nw_authors.narrators_apply(c, str(f)).pop("_made") == 0                 # once
+    f.write_text(json.dumps(dict(persons=[dict(key="x", name="جعفر بن محمد النيروسي", alias=["جعفر النيروسي", "جعفر بن محمد بن شعبة"])]), ensure_ascii=False))
+    assert nw_authors.narrators_apply(c, str(f)).pop("_made") == 0                 # a spelling read later reaches the person made before
+    assert [x["value"] for x in store.fields_of(c, pid)].count("جعفر النيروسي") == 1 and "جعفر بن محمد بن شعبة" in [x["value"] for x in store.fields_of(c, pid)]
     assert lookup.wiki_people([got["x"]])[got["x"]]["name"] == "جعفر بن محمد النيروسي"
     assert nw_authors.narrators_apply(c, str(tmp_path / "none.json")) == {"_made": 0}
     shipped = json.load(open(nw_authors.NARRATORS_JSON, encoding="utf-8"))["persons"]

@@ -226,7 +226,8 @@ def narrator_token(key: str) -> str:
 
 def narrators_apply(c, path: Optional[str] = None, user: str = USER) -> dict:
     """The narrators no database holds, read by hand from the chains (``icm/data/wiki_narrators.json``), as persons of the wiki: name, other
-    names, a note that says where he stands. {key: "wiki:<token>"}, with ``_made`` = how many were new (a token that exists is left alone)."""
+    names, a note that says where he stands. {key: "wiki:<token>"}, with ``_made`` = how many were new (a person that exists only gets the
+    spellings the list has gained since)."""
     try:
         persons = json.load(open(path or NARRATORS_JSON, encoding="utf-8"))["persons"]
     except (FileNotFoundError, KeyError, ValueError):
@@ -234,10 +235,16 @@ def narrators_apply(c, path: Optional[str] = None, user: str = USER) -> dict:
     out, made = {}, 0
     for p in persons:
         tok = narrator_token(p["key"])
-        if store.by_ext(c, "wiki", tok) is None:
+        pid = store.by_ext(c, "wiki", tok)
+        if pid is None:
             fields = [("name", p["name"])] + [("alias", a) for a in p.get("alias") or []] + ([("note", p["note"])] if p.get("note") else [])
             store.add_person(c, p["name"], fields, user, "راوی‌ای که نور و گراف دانش ندارند؛ با دست از سندها خوانده شده", wiki=tok)
             made += 1
+        else:                                                    # a spelling read later is added to the person made before
+            have = {f["value"] for f in store.fields_of(c, pid)}
+            more = [("alias", a) for a in p.get("alias") or [] if a not in have]
+            if more:
+                store.edit_fields(c, pid, user, add=more, note="نگارشِ دیگرِ نام در سندها", source=SOURCE)
         out[p["key"]] = "wiki:" + tok
     out["_made"] = made
     return out
