@@ -1,0 +1,28 @@
+{
+ "_comment": "Narrators no database holds, read by hand from the chains of v02 and made persons of the narrator wiki by `python3 -m narwiki authors --yes` (narwiki.authors.narrators_apply). `key` never changes: the person's wiki id comes from it (narwiki.authors.narrator_token), so the laptop's wiki and the server's give him the same id and the hand rules of icm/data/manual_names.json can name it.",
+ "persons": [
+  {
+   "key": "muhammad-b-jamil",
+   "name": "محمد بن جميل",
+   "alias": [],
+   "note": "شیخِ محمد بن منصور المرادي در أمالي أحمد بن عيسى (رأب الصدع): «حدثنا محمد قال حدثنا محمد بن جميل عن مصبح / عاصم». در نور و گراف دانش نیست (خوانده‌شده با دست)."
+  },
+  {
+   "key": "jafar-b-muhammad-al-nayrusi",
+   "name": "جعفر بن محمد النيروسي",
+   "alias": [
+    "جعفر بن محمد بن شعبة النيروسي",
+    "جعفر النيروسي"
+   ],
+   "note": "راویِ قاسم بن إبراهيم الرسي؛ در أمالي أحمد بن عيسى: «حدثنا محمد قال أخبرني جعفر عن قاسم بن إبراهيم». در نور و گراف دانش نیست (خوانده‌شده با دست)."
+  },
+  {
+   "key": "muhammad-b-sufyan-al-saffar",
+   "name": "محمد بن سفيان الصفار",
+   "alias": [
+    "أبو عبد الله محمد بن سفيان الصفار المصيصي"
+   ],
+   "note": "راویِ كتاب الجهاد لابن المبارك از سعيد بن رحمة: «أخبرنا إبراهيم (بن محمد بن الفتح الجلي) حدثنا محمد حدثنا سعيد (بن رحمة) قال حدثنا ابن المبارك». در نور و گراف دانش نیست (خوانده‌شده با دست)."
+  }
+ ]
+}

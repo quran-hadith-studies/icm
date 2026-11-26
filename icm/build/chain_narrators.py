@@ -11,7 +11,8 @@ processes, resumable) and writes the table ``chain_narrator`` into v02's ``hadit
            none       nothing decided; ``cand`` / ``cand_tier`` hold the best candidate of the name matching, if any; ``rule`` says
                       why it is open (``open:relative`` / ``open:no_candidate`` / ``open:one_candidate`` / ``open:ambiguous``)
            anon       an unnamed narrator («رجل», «عدة من أصحابنا»)
-           frag       no narrator: a sentence of commentary, a quoted work (``rule`` = wording / work / frag)
+           frag       no narrator: a sentence of commentary, a quoted work (``rule`` = wording / work / frag), a word the rules never read as
+                      a name (``not_a_name``: «الله», a cut «أبو», «عليهم»)
 
 Only ``exact`` and ``auto`` are what a project uses without the user; the rest waits for a person. The slice is the project of the
 ``family`` rule (the same name beside the same neighbour in a chain with ids), so a row is a function of the corpus and the data files.
@@ -74,8 +75,8 @@ def OPEN_WHY(e: dict, cands: list) -> str:
     return "open:no_candidate" if not cands else "open:one_candidate" if len(cands) == 1 else "open:ambiguous"
 
 
-def rows_of(res: dict, hrow_of: dict) -> list:
-    """The table rows of one ``identity.build`` result."""
+def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
+    """The table rows of one ``identity.build`` result (``book_of``: the book of each hadith, for the hand rules that hold in one book)."""
     from .. import identity, names
     out = []
     cards = res["cards"]
@@ -83,6 +84,7 @@ def rows_of(res: dict, hrow_of: dict) -> list:
         hrow = hrow_of.get(ch["wid"])
         if hrow is None:
             continue
+        book = (book_of or {}).get(ch["wid"])
         for seq, e in enumerate(ch["elems"]):
             role = "collector" if (e.get("role") == "collector" or e["kind"] == "collector") else "narrator"
             clean = e.get("clean")
@@ -113,6 +115,8 @@ def rows_of(res: dict, hrow_of: dict) -> list:
                     rule, score = ("derived" if c0.get("derived") else "default"), c0.get("score")
                     if c0.get("certain"):
                         tier, rule = "auto", "derived"                   # a relative counted from an exact narrator (Imams' table, Noor's pairs)
+                elif role == "narrator" and e["kind"] == "name" and not identity.is_place(e, book):
+                    tier, rule = "frag", "not_a_name"                    # a word the rules never read as a name («الله», a cut «أبو», «عليهم»)
                 else:
                     tier = "none"
                     rule = OPEN_WHY(e, cands)
@@ -142,14 +146,16 @@ def run_shard(shard: int, nshard: int, out: str, log=print) -> None:
             continue
         t = time.time()
         pairs = c.execute(f"select id, rowid from hadith where rowid in ({','.join(map(str, rows[b:b + BATCH]))})").fetchall()
-        recs = [r for r in (corpus.get("v02:" + str(i)) for i, _ in pairs) if r]
+        got = {"v02:" + str(i): corpus.get("v02:" + str(i)) for i, _ in pairs}
+        recs = [r for r in got.values() if r]
         hrow_of = {"v02:" + str(i): rid for i, rid in pairs}
+        book_of = {w: r.get("book") for w, r in got.items() if r}
         try:
             res = identity.build(recs)
         except Exception as x:                                   # a slice that fails is left for the next run
             log(f"shard {shard} slice {lo} failed {x!r}")
             continue
-        ins = rows_of(res, hrow_of)
+        ins = rows_of(res, hrow_of, book_of)
         db.executemany("insert into chain_narrator values (" + ",".join("?" * 18) + ")", ins)
         db.execute("insert into done values (?,?,?,?)", (lo, len(recs), len(ins), time.time() - t))
         db.commit()

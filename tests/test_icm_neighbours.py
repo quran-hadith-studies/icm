@@ -689,6 +689,33 @@ def test_every_open_place_of_the_table_says_why_it_is_open():
     assert [(r[12], r[13]) for r in rows] == [("none", "open:no_candidate"), ("none", "open:one_candidate"), ("none", "open:ambiguous"), ("none", "open:relative")]
 
 
+def test_a_name_left_after_the_isnads_words_is_a_place_and_a_word_no_rule_reads_is_no_name_in_the_table():
+    from icm.build import chain_narrators as cn
+    pl = lambda x, book=None: identity.is_place(dict(name=x, kind="name"), book)
+    assert pl("وقال رسول الله") and pl("وقال ابو عبد الله") and pl("محمد بن مسلم")
+    assert not pl("الله") and not pl("ابو") and not pl("قال") and not pl("وقال الليث")       # (one word after «وقال» proves nothing)
+    assert pl("العالم", "angel01406") and not pl("العالم", "another-book")                    # a hand name that holds in that book
+    el = lambda i, name: dict(i=i, name=name, kind="name", term=None, cands=[])
+    ch = dict(wid="w", aid="a", source="text", elems=[el(0, "الله"), el(1, "وقال رسول الله"), el(2, "العالم")])
+    rows = cn.rows_of(dict(cards={}, chains=[ch]), {"w": 1}, {"w": "angel01406"})
+    assert [(r[12], r[13]) for r in rows] == [("frag", "not_a_name"), ("none", "open:no_candidate"), ("none", "open:no_candidate")]
+    rows = cn.rows_of(dict(cards={}, chains=[ch]), {"w": 1}, {"w": "another-book"})
+    assert [(r[12], r[13]) for r in rows][2] == ("frag", "not_a_name")
+
+
+def test_clear_lead_reads_the_name_the_kg_says_a_person_is_known_by():
+    c = lambda lab, known=None, cov=1.0, i=1: dict(id=f"kg:{i}", label=lab, cov=cov, **({"known": known} if known else {}))
+    lead = lambda w, *cs: (identity._clear_lead(w, list(cs)) or {}).get("id")
+    assert lead("محمد بن الحسن الازدی", c("محمد بن الحسن بن تسنيم")) is None                                        # the name alone does not hold the nisba
+    assert lead("محمد بن الحسن الازدی", c("محمد بن الحسن بن تسنيم", "محمد بن الحسن الأزدي")) == "kg:1"
+    assert lead("محمد بن الحسن بن تسنیم الازدی", c("محمد بن الحسن بن تسنيم", "محمد بن الحسن الأزدي")) == "kg:1"       # his name closed by that nisba
+    assert lead("محمد بن الحسن الازدی", c("محمد بن الحسن بن تسنيم", "محمد بن الحسن الأزدي"), c("محمد بن الحسن", "محمد بن الحسن الأزدي", i=2)) == "kg:1"   # the same known-by name, one line of fathers inside the other: one person held twice
+    assert lead("محمد بن الحسن الازدی", c("محمد بن الحسن بن تسنيم", "محمد bن الحسن الأزدي".replace("b", "ب")), c("محمد بن الحسن بن علي", "محمد بن الحسن الأزدي", i=2)) is None   # another grandfather: two men known by one name
+    assert lead("محمد بن الحسن الازدی", c("محمد بن الحسن بن تسنيم", "محمد بن الحسن الأزدي"), c("محمد بن الحسن الأزدي المهلبي", i=2)) is None   # two persons fit
+    assert lead("اسحاق ابن راهویه", c("إسحاق بن إبراهيم بن مخلد", "إسحاق بن راهويه المروزي")) == "kg:1"
+    assert lead("الازدی", c("محمد بن الحسن بن تسنيم", "محمد بن الحسن الأزدي")) is None                                 # one word fits too many
+
+
 def test_kulaynis_group_is_named_by_the_person_it_is_said_from():
     def chain(prev_id, nxt_id, key="عده من اصحابنا"):
         els = ([_place("x", exact=None)] if False else [])
@@ -795,7 +822,7 @@ def test_the_shipped_hand_rules_for_places_are_well_formed():
     rs = [r for v in identity.MANUAL_PLACES.values() for r in v]
     assert len(rs) > 90
     for r in rs:
-        assert set(r) <= {"name", "id", "books", "first", "prev", "next", "late", "unsure", "why"} and r["id"].split(":")[0] in ("noor", "kg")
+        assert set(r) <= {"name", "id", "books", "first", "prev", "next", "late", "unsure", "why"} and r["id"].split(":")[0] in ("noor", "kg", "wiki")
         assert r["name"] == identity.names.written_key(r["name"]) and r.get("books"), r     # the key as the table writes it; every rule names its books
         assert all(isinstance(x, str) and x for f in ("prev", "next", "books") for x in r.get(f, []))
     assert identity._manual_place("محمد", "angel24421", 0, ["محمد", "احمد بن عيسي"]) == "noor:9114"     # the Amali of Ahmad b. Isa: al-Muradi

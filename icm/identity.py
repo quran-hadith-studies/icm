@@ -93,7 +93,7 @@ def noor_index() -> dict:
 
 def title_key(name: str) -> str:
     """A name exactly as written, without honorifics: the key of Noor's title index («ابن عباس» keeps «ابن»)."""
-    return " ".join(sanad_parse._strip_honorific(norm(name or "").split())[0])
+    return names.modern(" ".join(sanad_parse._strip_honorific(norm(name or "").split())[0]))
 
 
 def noor_title_hits(name: str) -> List[Tuple[int, int, float]]:
@@ -239,7 +239,8 @@ def kg_candidates(name: str, death: Optional[int] = None, k: int = 10) -> List[d
                 d = abs(dy - death)
                 score += 0.6 if d <= 3 else (-0.6 if d > 10 else 0.0)
             out.append(dict(id=f"kg:{r['id']}", label=r["name"], cov=round(cov, 3), score=round(score, 3),
-                            n=r["riwaya_qty"] or 0, death=dy, rank=r["rank"], tabaka=r["tabaka"]))
+                            n=r["riwaya_qty"] or 0, death=dy, rank=r["rank"], tabaka=r["tabaka"],
+                            **({"known": r["nickname"]} if r["nickname"] and r["nickname"] != r["name"] else {})))
     out.sort(key=lambda d: -d["score"])
     return out[:k]
 
@@ -753,6 +754,22 @@ def _written(e: dict) -> str:
     return names.written_key(parts[0] if parts else raw)
 
 
+def is_place(e: dict, book=None) -> bool:
+    """A place of a chain the rules read as a name. Wording is not («قال», a lone «القمي» or «العالم»), unless what is left after the
+    isnad's words is a name («وقال رسول الله»: the Prophet), or a hand rule reads the word as a person in this book (``manual_names.json``:
+    a place rule of the book, or a name that holds in it)."""
+    if not sanad_parse.not_a_name(e["name"]):
+        return True
+    parts = clean_parts(e.get("raw") or e["name"])
+    if parts and parts[0] != (e.get("raw") or e["name"]) and len(parts[0].split()) >= 2 and not sanad_parse.not_a_name(parts[0]):
+        return True
+    k = _written(e)
+    if any(book in r.get("books", ()) for r in MANUAL_PLACES.get(k, ())):
+        return True
+    v = MANUAL_NAMES.get(k)
+    return bool(v) and (not isinstance(v, dict) or "books" not in v or book in v["books"])
+
+
 def _auto_places(ch: dict, kgw: Optional[dict] = None, book=None) -> Tuple[List[dict], List[str]]:
     """The places of a chain that stand for names (not the collector, not isnad wording) and their written keys.
     A KG chain names its narrators by the database's name; the words the hadith wrote come from ``names.kg_written``.
@@ -762,7 +779,7 @@ def _auto_places(ch: dict, kgw: Optional[dict] = None, book=None) -> Tuple[List[
     for e in ch["elems"]:
         if e.get("role") == "collector" or e["kind"] == "collector":
             continue
-        if sanad_parse.not_a_name(e["name"]) and not any(book in r.get("books", ()) for r in MANUAL_PLACES.get(_written(e), ())):
+        if not is_place(e, book):
             continue
         k = None
         ex = e.get("exact") or ""
@@ -1082,18 +1099,39 @@ def _fits_word_for_word(w: List[str], label: str) -> bool:
     return len(lab) - 1 - last <= 3
 
 
+def _lead_forms(c: dict) -> List[str]:
+    """The forms of a person's name a written name may fit: his name (with his fathers'), the name the KG says he is known by («محمد بن
+    الحسن الأزدي» for «محمد بن الحسن بن تسنيم»), and his name closed by the nisba of that one («محمد بن الحسن بن تسنيم الأزدي»)."""
+    lab, known = c.get("label") or "", c.get("known") or ""
+    out = [lab]
+    if known:
+        out.append(known)
+        last = known.split()[-1] if known.split() else ""
+        if last.startswith("ال") and last.endswith(("ي", "ى")) and last not in lab.split():
+            out.append(lab + " " + last)
+    return out
+
+
 def _clear_lead(core: str, cands: list) -> Optional[dict]:
-    """The candidate that is the only person the written name fits word for word (``_fits_word_for_word``); another record of the same name
-    (a person the databases hold twice) does not count as a second person. A name of fewer than two words besides a kunya fits too many people
-    and is left alone; so is a person called «غير …». Measured on Noor's settled places: 99.7% right."""
+    """The candidate that is the only person the written name fits word for word (``_fits_word_for_word``, on any of ``_lead_forms``);
+    another record of the same name (a person the databases hold twice) does not count as a second person. A name of fewer than two words
+    besides a kunya fits too many people and is left alone; so is a person called «غير …». Measured on Noor's settled places: 99.7% right; with the known-by forms, on the KG's
+    tagged names of two to five words: 97.2% (212 of 218), as the name alone there (97.5%)."""
     if not cands or cands[0].get("cov", 0) < 0.97:
         return None
     w = [t for t in names.written_key(core or "").split() if t not in _LEAD_SKIP]
-    if not _fits_word_for_word(w, cands[0].get("label")):
+    fits = lambda c: any(_fits_word_for_word(w, f) for f in _lead_forms(c))
+    if not fits(cands[0]):
         return None
-    same = lambda a, b: [t for t in names.written_key(a or "").split() if t not in _LEAD_SKIP] == [t for t in names.written_key(b or "").split() if t not in _LEAD_SKIP]
+    key = lambda a: [t for t in names.written_key(a or "").split() if t not in _LEAD_SKIP]
+    def same(a, b):                                             # one person held twice: the same name, or the same known-by name and one line of fathers inside the other
+        la, lb = key(a.get("label")), key(b.get("label"))
+        if la == lb:
+            return True
+        n = min(len(la), len(lb))
+        return bool(a.get("known")) and key(a.get("known")) == key(b.get("known")) and n >= 2 and la[:n] == lb[:n]
     for c in cands[1:]:
-        if _fits_word_for_word(w, c.get("label")) and not same(c.get("label"), cands[0].get("label")):
+        if fits(c) and not same(c, cands[0]):
             return None
     return cands[0]
 
@@ -1123,6 +1161,9 @@ AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از 
 _MANUAL = json.load(open(os.path.join(os.path.dirname(__file__), "data", "manual_names.json"), encoding="utf-8"))
 MANUAL_NAMES = dict(_MANUAL["names"])
 MANUAL_WORDING = dict(_MANUAL.get("wording") or {})                 # written name -> True | {"books": […]}: no narrator (a sentence, a citation, a section label)
+for _d in (MANUAL_NAMES, MANUAL_WORDING):                           # a key read in an old spelling («اسحق بن عمار») holds for the modern one the key now is
+    for _k, _v in list(_d.items()):
+        _d.setdefault(names.modern(_k), _v)
 MANUAL_PLACES: Dict[str, List[dict]] = defaultdict(list)          # written name -> the places it means one person: {id, books?, first?, prev?, next?}
 for _r in _MANUAL.get("places") or []:
     MANUAL_PLACES[_r["name"]].append(_r)
@@ -1920,6 +1961,7 @@ for _k, _v in _IMAMS.items():
 def match(name: str, trad: str, imam_hint: bool = False, death=None, collector: bool = False) -> List[dict]:
     """Candidate persons for a name in a chain of this tradition: the KG for Sunni chains (Noor too for an Imam),
     Noor for Shia chains (the KG too for a collector)."""
+    name = names.modern(norm(name or ""))                # «إسحق», «الحرث», «عطا ء» as the databases write them
     if trad == "sunni":
         cs = kg_candidates(name, death) + (noor_candidates(name, imam_hint, 4) if imam_hint else [])
     else:

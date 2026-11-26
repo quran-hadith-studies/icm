@@ -120,3 +120,21 @@ def test_a_spelling_without_a_year_is_an_author_only_through_a_hand_group(tmp_pa
     assert sorted(got) == ["الخطيب التبريزي", "علی بن حسن طبرسی"] and [v["author"] for v in pl["skipped"]] == ["حائری، محمد بن ابی طالب"]
     assert got["علی بن حسن طبرسی"]["death"] == 650 and len(got["علی بن حسن طبرسی"]["keys"]) == 2 and "مشکاة الأنوار" in got["علی بن حسن طبرسی"]["note"]
     assert got["الخطيب التبريزي"]["death"] == 741 and got["الخطيب التبريزي"]["keys"] == [key_of("الخطيب التبريزي", None)]
+
+
+def test_narrators_read_by_hand_become_wiki_persons_once_with_an_id_that_comes_from_their_key(tmp_path, monkeypatch):
+    db = str(tmp_path / "wiki.sqlite")
+    monkeypatch.setattr("narwiki.config.DB", db)
+    c = store.connect(db)
+    f = tmp_path / "n.json"
+    f.write_text(json.dumps(dict(persons=[dict(key="muhammad-b-jamil", name="محمد بن جميل", alias=[], note="شیخ المرادي"),
+                                          dict(key="x", name="جعفر بن محمد النيروسي", alias=["جعفر النيروسي"])]), ensure_ascii=False))
+    got = nw_authors.narrators_apply(c, str(f))
+    assert got.pop("_made") == 2 and got["muhammad-b-jamil"] == "wiki:" + nw_authors.narrator_token("muhammad-b-jamil")
+    pid = store.by_ext(c, "wiki", got["x"][5:])
+    assert store.get_person(c, pid)["display_name"] == "جعفر بن محمد النيروسي" and "جعفر النيروسي" in [x["value"] for x in store.fields_of(c, pid)]
+    assert nw_authors.narrators_apply(c, str(f)).pop("_made") == 0                 # once
+    assert lookup.wiki_people([got["x"]])[got["x"]]["name"] == "جعفر بن محمد النيروسي"
+    assert nw_authors.narrators_apply(c, str(tmp_path / "none.json")) == {"_made": 0}
+    shipped = json.load(open(nw_authors.NARRATORS_JSON, encoding="utf-8"))["persons"]
+    assert len({p["key"] for p in shipped}) == len(shipped) >= 3 and all(p["name"] and p.get("note") for p in shipped)

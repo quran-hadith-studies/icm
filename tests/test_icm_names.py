@@ -172,3 +172,13 @@ if __name__ == "__main__":
         if k.startswith("test_"):
             v()
     print("ok")
+
+
+def test_old_spellings_of_a_name_are_read_as_the_modern_ones_the_databases_write():
+    from icm.text import norm
+    assert names.written_key("محمد بن إسحق") == names.written_key("محمد بن إسحاق") == "محمد بن اسحاق"
+    assert names.written_key("أحمد بن الحرث") == "احمد بن الحارث" and names.written_key("عبد الرحمان بن عوف") == "عبد الرحمن بن عوف"
+    assert names.written_key("عطا ء") == "عطاء" and names.written_key("الحسن وعطا ء") == "الحسن وعطاء" and names.written_key("أبو رجا ء العطاردي") == "ابو رجاء العطاردي"
+    assert names.written_key("يحي بن آدم") == names.written_key("يحيى بن آدم") and names.written_key("ابوبكر بن عياش") == "ابو بكر بن عياش"
+    assert names.modern(norm("يحي بن آدم")) == norm("يحيى بن آدم") and names.modern(norm("ابوبكر")) == norm("ابو بكر")      # in the other alphabet too
+    assert names.written_key("القاسم بن محمد") == "القاسم بن محمد" and names.modern("") == ""

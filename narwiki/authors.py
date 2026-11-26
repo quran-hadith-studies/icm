@@ -15,6 +15,8 @@ those that Noor or the knowledge graph know (name and death year agree with one 
 The source of every field is ``books`` (not ``noor`` / ``kg``: OpenITI gives names and years only, not enough to be the source).
 ``python3 -m narwiki authors`` shows the plan, ``--yes`` writes it (idempotent: a spelling that is already an ``author`` ext is skipped;
 a person's wiki token comes from his spellings (``token_of``), so the laptop's wiki and the server's give the same person the same id).
+With ``--yes`` it also makes the narrators of ``icm/data/wiki_narrators.json`` (persons no database holds, read by hand from the chains:
+the transmitter of a book, a shaykh a book names often), whose ids the hand rules of ``icm/data/manual_names.json`` use.
 It also writes ``author_wiki.json`` next to ``authors.json``: {spelling key: {ids: [wiki:<token>]}}, which ICM reads as the link of an
 author the databases do not know.
 """
@@ -25,7 +27,7 @@ import json
 import os
 import re
 from collections import defaultdict
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from . import config, store
 
@@ -214,6 +216,33 @@ def apply(c, persons: List[dict], user: str = USER) -> dict:
     return out
 
 
+NARRATORS_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "icm", "data", "wiki_narrators.json")
+
+
+def narrator_token(key: str) -> str:
+    """The wiki token of a narrator of ``icm/data/wiki_narrators.json``, from his key there: the same on every machine."""
+    return hashlib.md5(("narrator:" + key).encode("utf-8")).hexdigest()[:12]
+
+
+def narrators_apply(c, path: Optional[str] = None, user: str = USER) -> dict:
+    """The narrators no database holds, read by hand from the chains (``icm/data/wiki_narrators.json``), as persons of the wiki: name, other
+    names, a note that says where he stands. {key: "wiki:<token>"}, with ``_made`` = how many were new (a token that exists is left alone)."""
+    try:
+        persons = json.load(open(path or NARRATORS_JSON, encoding="utf-8"))["persons"]
+    except (FileNotFoundError, KeyError, ValueError):
+        persons = []
+    out, made = {}, 0
+    for p in persons:
+        tok = narrator_token(p["key"])
+        if store.by_ext(c, "wiki", tok) is None:
+            fields = [("name", p["name"])] + [("alias", a) for a in p.get("alias") or []] + ([("note", p["note"])] if p.get("note") else [])
+            store.add_person(c, p["name"], fields, user, "راوی‌ای که نور و گراف دانش ندارند؛ با دست از سندها خوانده شده", wiki=tok)
+            made += 1
+        out[p["key"]] = "wiki:" + tok
+    out["_made"] = made
+    return out
+
+
 SURE = ("name+death", "prefix+death", "hand")
 
 
@@ -302,6 +331,8 @@ def main(argv=None) -> int:
     out = a.out or os.path.join(os.path.dirname(a.authors), "author_wiki.json")
     json.dump(dict(authors=got), open(out, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"{made} persons made in {config.DB}; {len(got)} spellings -> {out}")
+    nr = narrators_apply(c)
+    print(f"{nr.pop('_made')} narrators made by hand ({len(nr)} in {os.path.basename(NARRATORS_JSON)}): " + ", ".join(f"{k} {v}" for k, v in nr.items()))
     return 0
 
 

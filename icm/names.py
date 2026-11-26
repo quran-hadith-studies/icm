@@ -30,6 +30,7 @@ narrator has the name before it ``^`` and the last the name after it ``$``; the 
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import os
 import sqlite3
@@ -47,11 +48,31 @@ TIERS = ("ctx3", "prev", "next", "name", "pprev", "pnext")
 _local = threading.local()
 
 
+# old spellings of the manuscripts and the older prints («إسحق», «الحرث», «عبد الرحمان», «عطا ء»): the databases write the modern form
+_OLD_SPELLING = {"اسحق": "اسحاق", "الحرث": "الحارث", "الرحمان": "الرحمن", "القسم": "القاسم", "داوود": "داود", "يحي": "يحيي", "اسمعيل": "اسماعيل",
+                 "هرون": "هارون", "سفين": "سفيان", "ابرهيم": "ابراهيم", "معويه": "معاويه", "عثمن": "عثمان", "سليمن": "سليمان",
+                 "عبيدالله": "عبيد الله", "ابوبكر": "ابو بكر"}
+_SPLIT_HAMZA = re.compile(r"(\w+ا) ء(?= |$)")
+
+
+def modern(s: str) -> str:
+    """A normalised name with the old spellings of its words turned into the ones the databases use."""
+    if not s:
+        return s
+    s = _SPLIT_HAMZA.sub(r"\1ء", s)
+    out = []
+    for t in s.split():
+        m = _OLD_SPELLING.get(t.replace("ی", "ي").replace("ک", "ك"))      # (``text.norm`` writes the Persian ye and kaf, ``norm_name`` the Arabic ones)
+        out.append(t if m is None else m.replace("ي", "ی").replace("ك", "ک") if ("ی" in t or "ک" in t) else m)
+    return " ".join(out)
+
+
 def written_key(name: str) -> str:
-    """A name as written in an isnad, without honorifics, the way Noor's slot titles and KG mentions are keyed."""
+    """A name as written in an isnad, without honorifics, the way Noor's slot titles and KG mentions are keyed (old spellings as the
+    modern ones: ``modern``)."""
     from narrators.common import norm_name
     toks, _ = sanad_parse._strip_honorific(norm(name or "").split())
-    return norm_name(" ".join(toks))
+    return modern(norm_name(" ".join(toks)))
 
 
 def hkey(db: str, tier: str, *parts) -> int:
