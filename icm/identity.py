@@ -541,6 +541,15 @@ def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
                 core = _clean(e)
                 why = not_a_narrator(core or e["name"]) or ("reference" if not core and re.search(r"\d", e["name"]) else None) \
                     or ("wording" if not core else None)                     # (nothing but isnad words was left: «وانا اسمع», «عنه باسناده»)
+                core0 = e.get("clean0")
+                if not why and core0 and len(names.written_key(core).split()) < 3:
+                    # «ياقوت لا يدخلها إلا نبي» cut to «ياقوت»: the head of a sentence is no narrator, unless it is a full name
+                    # («حميد بن مسلم كنت معهم …»). What the uncut words were (as before identify 42), the place is.
+                    why = not_a_narrator(core0) or ("wording" if not match(core0, trad, e["imam_hint"], e.get("death"))
+                                                    and (names.fragment(core0) or _sentence_like(core0)) else None)
+                    if why:
+                        e["clean"] = core0                 # … and is keyed by them, as before (no rule knows the head as a name)
+                        e.pop("k0", None)
                 if why:
                     e["cands"] = []
                     e["frag"] = why                       # a sentence of commentary or a quoted work, no narrator
@@ -582,10 +591,11 @@ _AN = norm("ان")
 _MID_TRANSMIT = (sanad_parse.TRANSMIT | sanad_parse._PROCLITIC | {norm(x) for x in ("حدثناه", "اخبرناه", "فحدثناه", "وحدثناه", "واخبرناه", "حدثتنا", "ثني", "انشدنا", "قثنا", "ارنا", "فاخبرنا")}) - {norm("عن")}
 
 
-def clean_parts(name: str) -> List[str]:
+def clean_parts(name: str, wide: bool = True) -> List[str]:
     """The names a reading holds, cleaned of the isnad words glued to it («قلت لابی عبد الله», «نبا عمرو بن خالد», «… انه»): split at
-    a «و» (also glued to the next name, «وزکریا», when the word is no name but what follows it is one). [] when nothing is left."""
-    core = sanad_parse.strip_nonname(name)["core"]
+    a «و» (also glued to the next name, «وزکریا», when the word is no name but what follows it is one). [] when nothing is left.
+    ``wide=False``: without the cut at the verbs and particles of ``cut_after_wide`` (what the place was read as before identify 42)."""
+    core = sanad_parse.strip_nonname(name, wide)["core"]
     v = names.vocab()
     parts: List[List[str]] = [[]]
     for t in core.split():
@@ -599,6 +609,8 @@ def clean_parts(name: str) -> List[str]:
             continue
         elif v and t[0] == "و" and len(t) > 3 and parts[-1] and _glued_conj(v, t):
             parts.append([t[1:]])
+        elif wide and v and t[0] == "و" and len(t) > 3 and parts == [[]] and _glued_conj(v, t):
+            parts[-1].append(t[1:])                                    # «وعمار بن سعد» at the head of a place: the «و» of a list
         else:
             parts[-1].append(t)
     if v and parts and parts[0]:
@@ -616,8 +628,27 @@ def clean_parts(name: str) -> List[str]:
     for p in parts:
         while len(p) > 2 and _place_name(p[-1]):
             p.pop()                                                # «… المفيد بجرجرايا»: where he was is no part of the name
-    out = [" ".join(_split_abd(p)) for p in parts if p]
+    out = [" ".join(_split_abd(_ibn_link(p) if wide else p)) for p in parts if p]
     return [p for p in out if not sanad_parse.not_a_name(p)] or out[:1]
+
+
+_NO_NAME_BEFORE_IBN = frozenset(norm(x) for x in ("و ابو ابي ابا ام اخي اخو اخ اخت مولى مولي عم خال جد صاحب غلام ابن بن بنت امرأة امراة زوج ختن صهر والد وصي كاتب جار "
+                                                  "خادم ربيب سبط حفيد وراق رضيع عن").split())
+_KIN_AFTER_IBN = frozenset(norm(x) for x in "بنت اخت اخي اخ عم ام امرأة امراة".split())        # «ابن بنت إلياس», «ابن أخي الزهري»: no father's name
+_WIDE_ONLY = (sanad_parse.CUT_WIDE - sanad_parse.CUT_AFTER) | sanad_parse.EXPLAIN | sanad_parse.LEAD_WIDE
+
+
+def _ibn_link(p: List[str]) -> List[str]:
+    """«سعيد ابن المسيب» is «سعيد بن المسيب»: the first link of a name written with its alif (the print's line began there, or the
+    editor's habit); the names are counted under the usual spelling. Not the «ابن» after a father («محمد بن علي ابن الحنفية»: whose son
+    by another line), and not a name the databases' own isnads write so and not the usual way."""
+    i = next((i for i in range(1, len(p) - 1) if p[i] in ("بن", "ابن")), None)
+    if i is None or p[i] != "ابن" or p[0] in ("ابن", "بن") or p[i - 1] in _NO_NAME_BEFORE_IBN or p[i + 1] in _KIN_AFTER_IBN:
+        return p                                                       # («ابن أخي ابن شهاب», «أسلم مولى ابن الحنفية»: no name before it)
+    q = p[:i] + ["بن"] + p[i + 1:]
+    if names.is_written(names.written_key(" ".join(p))) and not names.is_written(names.written_key(" ".join(q))):
+        return p
+    return q
 
 
 def _clean(e: dict) -> str:
@@ -629,6 +660,11 @@ def _clean(e: dict) -> str:
         e["clean"] = core
     if len(parts) > 1:
         e["parts"] = parts
+    nt = norm(e["name"]).split()
+    if _WIDE_ONLY & set(nt) or "ابن" in nt[1:] or (nt and nt[0][:1] == "و"):       # what the place was before the wide cut, for the hand rules written on it
+        old = clean_parts(e["name"], wide=False)                     # and for a sentence the cut would turn into a name (attach_candidates)
+        if old and old[0] != core:
+            e["clean0"], e["k0"] = old[0], names.written_key(old[0])
     return core
 
 
@@ -749,6 +785,8 @@ TRUSTED_NEIGHBOUR = ("family", "twin", "ctx3", "author", "table")             # 
 
 
 def _written(e: dict) -> str:
+    if e.get("frag") and e.get("clean0"):                         # a sentence kept as wording under its uncut words is keyed by them
+        return names.written_key(e["clean0"])
     raw = e.get("raw") or e["name"]
     parts = clean_parts(raw)
     return names.written_key(parts[0] if parts else raw)
@@ -1064,7 +1102,9 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _book_rules(rows)
     n_auto += _clear_lead_links(rows)                           # a name only one database person fits word for word
     n_auto += _wide_lead_links(rows, trad, wk)                  # a full name against every field both databases hold of a person
+    n_auto += _wide_like_links(rows, wk)                        # … and the one person it is like, when nobody fits it word for word
     n_auto += _neighbour_links(rows, trad, wk)
+    n_auto += _new_persons(rows)                                # a full name no database has anyone like: the person made for it in the wiki
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
     for ch, _, places, _ in rows:
         for e in places:
@@ -1190,6 +1230,107 @@ def _wide_lead_links(rows, trad: Dict[str, str], wk: dict) -> int:
     return n
 
 
+AUTO_SRC_FA["wide_like"] = ("هیچ شخصی واژه‌به‌واژه با این نام نمی‌خواند، ولی تنها یک شخص در دو پایگاه هست که نام و پدر و دست‌کم یک چیزِ دیگرش (جدّ، نسبت، "
+                            "پیشه یا شهرِ ثبت‌شده) همان است و هیچ‌چیزِ نام با او ناسازگار نیست؛ لقب‌های پایانِ نام («العدل»، «الحافظ») کنار گذاشته شده و اگر "
+                            "راویِ پیش یا پس از او شناخته باشد، طبقه‌ی او هم با آن‌ها می‌خواند")
+SUGG_FA["wide_like_weak"] = ("«{name}» به تنها یک شخص در دو پایگاه می‌ماند: نام و پدر و یک چیزِ دیگرش همان است، ولی نه واژه‌به‌واژه (یک حرف یا نقطه "
+                             "فرق دارد، جدّی جا افتاده، یا نام با کنیه یا «ابن …» آمده است)")
+
+
+SUGG_FA["wide_like_name"] = ("تنها یک شخص در دو پایگاه نام و پدرِ «{name}» را دارد و چیزِ دیگری از او ثبت نشده که با نسبت یا جدّ یا کنیه‌ی این نام سنجیده شود "
+                             "(رکوردِ کوتاهِ پایگاه): شاید همو باشد")
+
+
+def _wide_like_links(rows, wk: dict) -> int:
+    """The full names nothing settled or suggested, read by ``widefit.like``: ``e["auto"]`` with rule ``wide_like`` when one person's
+    name, father and one more thing agree as written with nothing against, the suggestion ``wide_like_weak`` when they agree but for a
+    letter, a dot or a skipped forefather, the suggestion ``wide_like_name`` when he is the only person of that name and father and
+    there is nothing more to compare (a short record of the database). A name several persons are like keeps their number in
+    ``e["alike"]``: the place stays open as ``open:similar``, not as a name the databases lack."""
+    people = widefit.index()[0]
+
+    def tab(e):
+        i = e.get("exact") or (e.get("auto") or {}).get("id") if e else None
+        return (people.get(i) or {}).get("tab") or 0
+    n = 0
+    for ch, _, places, ks in rows:
+        for j, (e, k) in enumerate(zip(places, ks)):
+            if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] != "name" or len(k.split()) < 3:
+                continue
+            parts = clean_parts(e.get("raw") or e["name"])
+            got = widefit.like(parts[0] if parts else e["name"], tab(places[j + 1] if j + 1 < len(places) else None), tab(places[j - 1] if j else None))
+            if not got or not got["n"]:
+                continue
+            sg = e.get("sugg")                                    # (the usage tables learn this rule's own places: the same man suggested is no bar)
+            if not got["id"] or (e.get("amb") and got["id"] not in e["amb"]) or (k, got["id"]) in wk["rejected"]:
+                if not sg:
+                    e["alike"] = got["n"]
+            elif sg and sg["id"] != got["id"]:
+                continue                                          # another rule's suggestion of another man stands
+            elif got["strong"]:
+                e["auto"] = dict(id=got["id"], rule="wide_like", n=1, tot=1, src="wide_like", prec=widefit.LIKE_PREC)
+                n += 1
+            elif sg:
+                continue
+            elif got["ev"] >= 3:
+                e["sugg"] = dict(id=got["id"], rule="wide_like_weak", src="wide_like", prec=widefit.LIKE_WEAK_PREC)
+            else:
+                e["sugg"] = dict(id=got["id"], rule="wide_like_name", src="wide_like", prec=widefit.LIKE_NAME_PREC)
+    return n
+
+
+try:
+    _NEW = json.load(open(os.path.join(os.path.dirname(__file__), "data", "wiki_narrators_auto.json"), encoding="utf-8"))["persons"]
+except (FileNotFoundError, KeyError, ValueError):
+    _NEW = []
+# written name -> (the wiki person made for it, how sure: high | medium | low)
+NEW_PERSONS: Dict[str, Tuple[str, str]] = {names.written_key(a): (p["id"], p["conf"]) for p in _NEW for a in [p["name"]] + (p.get("alias") or [])}
+NEW_PERSON_PREC = {"high": 0.9, "medium": 0.75, "low": 0.5}       # not measured: how sure the person is one the databases lack
+AUTO_SRC_FA["new_person"] = ("نامِ کاملی که هیچ شخصِ همانند یا هم‌نام‌وپدری در نور و گراف دانش ندارد: شخصی که برای همین نام در ویکی راویان ساخته شده "
+                             "(data/wiki_narrators_auto.json؛ اطمینانِ «نبودن در پایگاه‌ها» در یادداشتِ خودِ شخص آمده است)")
+SUGG_FA["new_person_low"] = ("برای «{name}» شخصی در ویکی راویان ساخته شده، ولی با اطمینانِ کم: نام با کنیه یا «ابن …» آمده، واژه‌ای ناآشنا دارد، یا هم‌نام‌هایی در "
+                             "پایگاه‌ها هستند که شاید یکی‌شان همین باشد")
+
+
+try:
+    # written name -> {"id": the person, "how": dots | typo | epithet (against a written name the table reads as him: "like") | letter (against the
+    # database's own record of him, one word of the line a letter other: «عمر بن أمية الضمري» for «عمرو …») | reader (a reading agent knew
+    # the man under a slip or with stray words, and the table reads the name he gave as one person)}
+    LIKE_WRITTEN: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "like_written.json"), encoding="utf-8"))["names"]
+except (FileNotFoundError, KeyError, ValueError):
+    LIKE_WRITTEN = {}
+LIKE_WRITTEN_PREC = {"epithet": 0.85, "dots": 0.8, "typo": 0.7, "letter": 0.7, "reader": 0.75}      # not measured apart (read on samples: about nine, eight and seven in ten)
+SUGG_FA["like_written"] = ("«{name}» را هیچ قاعده‌ای نمی‌خواند، ولی نامی که تنها در نقطه‌ها، یک حرف یا یک لقبِ پایانی («الحافظ»، «العدل») با آن فرق دارد در جاهای دیگرِ "
+                           "پیکره همیشه همین شخص خوانده شده، یا با یک حرف اختلاف در یک واژه نام و پدر و نسبتِ همین شخص در پایگاه است (data/like_written.json)")
+
+
+def _new_persons(rows) -> int:
+    """The persons made in the wiki for the full names no database has anyone like (``data/wiki_narrators_auto.json``, one per written
+    name, each with how sure it is that the databases lack him): the middle level for the sure and the fairly sure (rule ``new_person``),
+    a suggestion for the rest (``new_person_low``). Only for a place nothing else decided or suggested. Before them, a name that is a
+    read name but for its dots, a letter or a closing epithet is suggested that name's person (``like_written``)."""
+    n = 0
+    for ch, _, places, ks in rows:
+        for e, k in zip(places, ks):
+            lk = LIKE_WRITTEN.get(k)
+            if lk and not (e.get("exact") or e.get("auto") or e.get("sugg") or e.get("frag") or e["kind"] != "name") \
+                    and (not e.get("amb") or lk["id"] in e["amb"]):
+                e["sugg"] = dict(id=lk["id"], rule="like_written", src="like_written", prec=LIKE_WRITTEN_PREC.get(lk.get("how"), 0.7))
+                continue
+            got = NEW_PERSONS.get(k)
+            sg = e.get("sugg")                                    # (the usage tables learn these places too: the same person suggested is no bar)
+            if not got or e.get("exact") or e.get("auto") or (sg and sg["id"] != got[0]) or e.get("frag") or e.get("alike") or e["kind"] != "name" \
+                    or (e.get("amb") and got[0] not in e["amb"]):
+                continue
+            if got[1] == "low":
+                if not sg:
+                    e["sugg"] = dict(id=got[0], rule="new_person_low", src="new_person", prec=NEW_PERSON_PREC["low"])
+            else:
+                e["auto"] = dict(id=got[0], rule="new_person", n=1, tot=1, src="new_person", prec=NEW_PERSON_PREC[got[1]], conf=got[1])
+                n += 1
+    return n
+
+
 SCHOOL_IMAMS = {norm(k): v for k, v in sanad_parse._DATA["school_imams"].items()}
 IMAM_TITLES = {norm(f"{t} {a}"): f"noor:{v['ravi_id']}" for k, v in _IMAMS.items()
                if v.get("ravi_id") and k not in ("prophet", "fatima", "unspecified", "lam_yarwi")
@@ -1235,19 +1376,25 @@ def _manual_names(rows, late: bool = False) -> int:
     n = 0
     for ch, rec, places, ks in rows:
         book = (rec or {}).get("book")
+        ks0 = [e.get("k0") or k for e, k in zip(places, ks)]            # the names before the wide cut: a hand rule written on them still holds
         for j, (e, k) in enumerate(zip(places, ks)):
-            w = None if late else MANUAL_WORDING.get(k)
+            k0 = e.get("k0")
+            w = None if late else MANUAL_WORDING.get(k) or (MANUAL_WORDING.get(k0) if k0 else None)
             if w and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (w is True or book in w["books"]):
                 e["frag"], e["cands"] = "wording", []
+                if k0 and not MANUAL_WORDING.get(k):                    # read as wording under its uncut words: keyed by them, as it was
+                    ks[j], e["clean"] = k0, e.get("clean0") or e.get("clean")
                 continue
             i = _manual_place(k, book, j, ks, late) if k in MANUAL_PLACES else None
+            if not i and ks0 != ks:
+                i = (_manual_place(k, book, j, ks0, late) if k in MANUAL_PLACES else None) or (_manual_place(k0, book, j, ks0, late) if k0 in MANUAL_PLACES else None)
             if i and not e.get("exact") and not e.get("auto") and e["kind"] in ("name", "relative") and (not e.get("amb") or i in e["amb"]):
                 e["auto"] = dict(id=i, rule="manual_place", n=1, tot=1, src="manual_place", prec=0.97)   # «حدثني أبي» of a book's chain too
                 n += 1
                 continue
             if late:
                 continue
-            i = MANUAL_NAMES.get(k)
+            i = MANUAL_NAMES.get(k) or (MANUAL_NAMES.get(k0) if k0 else None)
             if isinstance(i, dict):                                    # {"id": …, "books": […]}: a name that means him in those books only
                 i = i["id"] if not i.get("unsure") and ("books" not in i or book in i["books"]) else None
             if i and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (not e.get("amb") or i in e["amb"]):
@@ -2618,7 +2765,7 @@ def _split_reported(chains: Sequence[dict], wits: Sequence[dict]) -> int:
             ok = (k and sp and not e["exact"] and e.get("role") != "collector" and e["kind"] == "name" and not e.get("renamed") and not e.get("added")
                   and not e.get("par") and sp["b"] < len(tw[0]) and tw[0][sp["b"]] in REPORT_VERBS
                   and REPORT_BASE + 8 * e["i"] < ADDED_BASE
-                  and sanad_parse.strip_nonname(left)["core"] == left and sanad_parse.strip_nonname(right)["core"] == right
+                  and sanad_parse.strip_nonname(left, False)["core"] == left and sanad_parse.strip_nonname(right, False)["core"] == right
                   and not sanad_parse.not_a_name(left) and not sanad_parse.not_a_name(right) and "ان" not in right.split()
                   and len(right.split()) <= 8 and _is_nameish(left.split()) and _is_nameish(right.split()))
             if not ok:
@@ -2645,8 +2792,9 @@ def _split_parallel(chains: Sequence[dict]) -> int:
     for ch in chains:
         out = []
         for e in ch["elems"]:
-            parts = clean_parts(e["name"]) if (not e["exact"] and e.get("role") != "collector" and e["kind"] == "name"
-                                               and not e.get("par") and not e.get("added")) else []
+            # (without the wide cut: which places a chain has, and their numbers, are as they were; a part is cut when it is read)
+            parts = clean_parts(e["name"], wide=False) if (not e["exact"] and e.get("role") != "collector" and e["kind"] == "name"
+                                                           and not e.get("par") and not e.get("added")) else []
             if len(parts) < 2 or len(parts) > 7 or PAR_BASE + 8 * e["i"] + len(parts) - 1 >= ADDED_BASE:
                 out.append(e)
                 continue

@@ -125,3 +125,9 @@ def test_a_pronoun_after_the_phrase_is_no_narrator_and_ali_the_narrator_stays():
     assert names("قال قرأت على") == []                                    # Noor slot terms: no phantom narrator «علی»
     assert names("قرأت على علي بن موسى") == ["علی بن موسی"]               # «على» then the name «علي بن موسى»
     assert names("قرأت علي بن موسى") == ["علی بن موسی"]                   # «علي بن» is a name, not a preposition
+
+
+def test_salam_is_a_name_unless_the_blessing_follows():
+    from icm import names
+    assert names.written_key("عبد الله بن سلام") == "عبد الله بن سلام" and names.written_key("سلام بن مسكين") == "سلام بن مسكين"
+    assert names.written_key("فاطمة سلام الله عليها") == "فاطمه" and names.written_key("علي عليه السلام") == "علي"

@@ -40,6 +40,10 @@ NON_NAME = {norm(x) for x in _DATA.get("non_name", [])}
 LEAD = {norm(x) for x in _DATA.get("lead_words", [])}                  # «قلت», «نبا»: glued before a name, not part of it
 LEAD_LAM = {norm(x) for x in _DATA.get("lead_lam", [])}                # «قلت لابی عبد الله»: the «ل» is the preposition
 CUT_AFTER = {norm(x) for x in _DATA.get("cut_after", [])}              # «… انه», «… ببغداد»: the name ends before them
+CUT_WIDE = CUT_AFTER | {norm(x) for x in _DATA.get("cut_after_wide", [])}     # … and «… قدم علينا», «… يسأل»: may leave the head of a sentence
+LEAD_WIDE = {norm(x) for x in _DATA.get("lead_words_wide", [])}         # «أنبأناه أبو بكر …», «لنا إبراهيم بن …»
+EXPLAIN_KIN = {norm(x) for x in "عم اخو اخي اخ مولى مولي جد صاحب والد خال ختن زوج امرأة امراة ابو ام ابن بن من".split()}    # «أبو سهيل هو عم مالك بن أنس»: who he is to another man
+EXPLAIN = {norm(x) for x in "هو وهو يعني يعنون يعنيان اظنه احسبه اراه".split()}      # «حماد هو ابن زيد», «يحيى يعني القطان»: who is meant, said in passing
 JUNK_ALONE = {norm(x) for x in _DATA.get("junk_alone", [])}            # not a name when it is all there is («الله», «الفقیه والتهذیب»)
 READ_ON = {norm(x) for x in ("قرانا", "قرا", "قرات", "وقرانا", "وقرات", "فقرات")}   # «قرانا علی X»: the «علی» goes with the verb
 REL_LEAD = {t for t in RELATIVES if " " not in t} - {norm("ابی"), norm("عنه")}             # «ابیه حذیفه بن الیمان»: the relative is named
@@ -67,6 +71,8 @@ def _strip_honorific(toks: List[str]):
     for i, t in enumerate(toks):
         if t in ("علیه", "علیها") and i and toks[i - 1] in ("ابن", "بن") and len(toks) == i + 1:
             continue                                       # «ابن علية» (Ismail ibn 'Ulayya) is a name, not «ابن» + «عليه [السلام]»
+        if t == "سلام" and not (toks[i + 1:i + 2] and toks[i + 1] in ("الله", "علیه", "علیها", "علیهم", "علیهما")):
+            continue                                       # «عبد الله بن سلام», «سلام بن مسكين»: a name; the blessing is «سلام الله عليه»
         if t in HONORIFIC and (i > 0 or len(toks) > 1):
             if t in PROPHET_HON:
                 return toks[:i], "prophet"
@@ -217,7 +223,7 @@ def is_anon(name: str) -> bool:
     return bool(toks) and (_starts_with(toks, ANON) or toks[0] in ("رجل", "رجال", "ذکره", "بعض") or s.startswith("عده من"))
 
 
-def strip_nonname(name: str) -> dict:
+def strip_nonname(name: str, wide: bool = True) -> dict:
     """What remains of a parsed name once isnad words glued to it are cut off (for step-4 suggestions only).
 
     «عایشه ان رسول الله» -> core «عایشه», «سفیان الثوری باسناده» -> «سفیان الثوری», «علی بن الحسین یحدث» ->
@@ -226,7 +232,7 @@ def strip_nonname(name: str) -> dict:
     stripped: List[str] = []
     reasons: List[str] = []
     lam = False
-    while toks and (toks[0] in _PROCLITIC or toks[0] in TRANSMIT or toks[0] in LEAD or toks[0] in ("و", "ف", "ثم")
+    while toks and (toks[0] in _PROCLITIC or toks[0] in TRANSMIT or toks[0] in LEAD or (wide and toks[0] in LEAD_WIDE) or toks[0] in ("و", "ف", "ثم")
                     or (len(toks) > 1 and (toks[0].isdigit() or toks[0] in BOOK_TITLES or toks[0] in ORDINALS))          # «الکافی 1 1 396 6 علی», «الرابع ابو نعیم»
                     or (len(toks) > 1 and len(toks[0]) <= 2 and toks[0] in NON_NAME)):          # (a siglum: «خ ونا موسی …»)
         lam = toks[0] in LEAD_LAM
@@ -255,8 +261,20 @@ def strip_nonname(name: str) -> dict:
     if toks and toks[0][:2] == "لل" and len(toks[0]) > 4:                  # «لي، الأمالي، للصدوق» -> «الصدوق» (ل + ال…)
         stripped.append("ل")
         toks[0] = "ال" + toks[0][2:]
+    if wide:
+        for i in range(1, len(toks) - 1):
+            if toks[i] in EXPLAIN:                                     # who is meant, said in passing
+                rest = toks[i + 1:]
+                if rest[0] in ("ابن", "بن") or (rest[0].startswith("ال") and len(rest) <= 2 and not any(t in CUT_WIDE for t in rest)):
+                    stripped.append(toks.pop(i))                       # «حماد هو ابن زيد», «يحيى يعني القطان»: part of the name
+                    reasons.append("connective")
+                elif len(rest) >= 3 and "بن" in rest[1:4] and len(toks[:i]) <= 3 and rest[0] not in EXPLAIN_KIN:
+                    stripped += toks[:i + 1]                           # «أبو عباد هو ذو النون بن محمد …»: the name itself comes after
+                    reasons.append("connective")
+                    toks = rest
+                break
     for i in range(1, len(toks)):                                      # words that end the name: «محمد بن علی انه …»
-        if toks[i] in CUT_AFTER:
+        if toks[i] in (CUT_WIDE if wide else CUT_AFTER):
             stripped += toks[i:]
             reasons.append("connective")
             toks = toks[:i]
@@ -302,4 +320,4 @@ def not_a_name(name: str) -> bool:
     words = NON_NAME | TRANSMIT | _PROCLITIC | HONORIFIC | LEAD | {"و", "ف", "ثم"}
     if " ".join(toks) in JUNK_ALONE or all(t in words or t in JUNK_ALONE for t in toks):
         return True
-    return not strip_nonname(name)["core"]
+    return not strip_nonname(name, False)["core"]          # (without the wide cut: which places a chain has stays as it was)

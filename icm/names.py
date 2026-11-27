@@ -29,6 +29,7 @@ narrator has the name before it ``^`` and the last the name after it ``$``; the 
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import re
 import json
@@ -254,6 +255,13 @@ def kg_chain(hid: int) -> list:
 
 
 _VOCAB: Dict[str, Tuple[tuple, dict]] = {}
+
+
+@functools.lru_cache(maxsize=200_000)
+def is_written(k: str) -> bool:
+    """Whether the databases' own isnads write a name so (the names file holds its key)."""
+    c = _conn()
+    return bool(c is not None and c.execute("select 1 from name where k=? limit 1", (k,)).fetchone())
 
 
 def vocab() -> dict:

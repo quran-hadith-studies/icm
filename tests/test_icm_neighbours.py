@@ -372,6 +372,59 @@ def test_the_servant_names_written_in_one_word_are_looked_up_as_two_words():
     assert identity.clean_parts("عبد الله") == ["عبد الله"]
 
 
+def test_words_that_end_a_name_and_the_first_link_written_with_its_alif(monkeypatch):
+    cp = identity.clean_parts
+    assert cp("حمران بن اعين يسال ابا جعفر") == ["حمران بن اعین"] and cp("ابو الحسن علي بن محمد السبعي النيسابوري بها") == ["ابو الحسن علی بن محمد السبعی النیسابوری"]
+    assert cp("علي بن ابراهيم بن نصرويه السمرقندي قدم علينا بغداد حاجا") == ["علی بن ابراهیم بن نصرویه السمرقندی"]
+    assert cp("موسي بن يعقوب من بني اسد") == ["موسی بن یعقوب من بنی اسد"]                 # «من بني …» is his tribe
+    assert cp("حماد هو ابن زيد") == ["حماد بن زید"]                                          # whose son, said in passing
+    monkeypatch.setattr(identity.names, "is_written", lambda k: False)
+    assert cp("سعيد ابن المسيب") == ["سعید بن المسیب"] and cp("ابو بكر ابن ابي شيبه") == ["ابو بکر بن ابی شیبه"]
+    assert cp("محمد بن علي ابن الحنفيه") == ["محمد بن علی ابن الحنفیه"]                      # after a father: whose son by another line
+    assert cp("ابن عباس") == ["ابن عباس"] and cp("الحسن ابن بنت الياس") == ["الحسن ابن بنت الیاس"]
+    assert cp("ابن اخي ابن شهاب") == ["ابن اخی ابن شهاب"] and cp("اسلم مولي ابن الحنفيه") == ["اسلم مولی ابن الحنفیه"]      # no name before it
+    assert cp("يحيي هو القطان") == ["یحیی القطان"] and cp("سفيان يعني ابن عيينه") == ["سفیان بن عیینه"]              # who is meant, said in passing
+    assert cp("ابو عباد هو ذو النون بن محمد بن عامر الصايغ") == ["ذو النون بن محمد بن عامر الصایغ"]                  # the name itself comes after
+    assert cp("حمران بن اعين يسال ابا جعفر", wide=False) == ["حمران بن اعین یسال ابا جعفر"]                         # (as before identify 42)
+    assert cp("سعيد ابن المسيب", wide=False) == ["سعید ابن المسیب"] and cp("محمد بن علي حدث عن ابيه و جده", wide=False) == ["محمد بن علی حدث عن ابیه", "جده"]
+    monkeypatch.setattr(identity.names, "is_written", lambda k: "ابن" in k.split())
+    assert cp("عيسي ابن مريم") == ["عیسی ابن مریم"]                                          # the databases' own isnads write him so, and not the other way
+
+
+def test_the_head_of_a_sentence_is_no_narrator_unless_it_is_a_full_name_and_hand_rules_on_the_uncut_name_hold(monkeypatch):
+    monkeypatch.setattr(identity, "match", lambda core, trad, hint=None, death=None: [dict(id="kg:1", label="x", cov=1.0, score=1.0)] if len(core.split()) <= 3 else [])
+    monkeypatch.setattr(identity, "_form_cands", lambda e, core, trad: None)
+    def run(name):
+        e = dict(i=0, name=name, kind="name", exact=None, imam_hint=None, term=None)
+        identity.attach_candidates([dict(wid="w", source="text", elems=[e])], {"w": "shia"})
+        return e
+    e = run("ياقوت لا يدخلها الا نبي")
+    assert e["frag"] == "wording" and e["clean"] == "یاقوت لا یدخلها الا نبی" and "k0" not in e           # a sentence, as before the cut, keyed by its words
+    assert identity._written(e) == "ياقوت لا يدخلها الا نبي"
+    e = run("حميد بن مسلم كنت معهم فسرنا يومنا كله")
+    assert not e.get("frag") and e["clean"] == "حمید بن مسلم" and e["cands"]                              # a full name speaking: the narrator
+    e = run("ابن عباس عند ابي هريره")
+    assert not e.get("frag") and e["clean"] == "ابن عباس"                                                # the uncut words were no sentence either
+    monkeypatch.setattr(identity, "MANUAL_WORDING", {"عايشه حدثته": True})
+    monkeypatch.setattr(identity, "MANUAL_NAMES", {"ابو محمد يحيي بن محمد بن صاعد لفظا": "kg:33846"})
+    monkeypatch.setattr(identity, "MANUAL_PLACES", {})
+    a = dict(name="عايشه حدثته", kind="name", k0="عايشه حدثته", cands=[])
+    b = dict(name="x", kind="name", k0="ابو محمد يحيي بن محمد بن صاعد لفظا", cands=[])
+    assert identity._manual_names([(dict(wid="w"), None, [a, b], ["عايشه", "ابو محمد يحيي بن محمد بن صاعد"])]) == 1
+    assert a["frag"] == "wording" and b["auto"]["id"] == "kg:33846"
+    assert identity.clean_parts("ابو سهيل هو عم مالك بن انس") == ["ابو سهیل"]                               # who he is to another man: no name of his
+
+
+def test_a_conjunction_or_a_transmission_word_glued_before_a_places_name_is_cut(monkeypatch):
+    monkeypatch.setattr(identity.names, "vocab", lambda: {"عمار": 500, "وعمار": 3, "وهب": 900, "هب": 0, "وكيع": 800})
+    monkeypatch.setattr(identity.names, "is_written", lambda k: False)
+    cp = identity.clean_parts
+    assert cp("وعمار بن سعد التجيبي حدث") == ["عمار بن سعد التجیبی"]                        # the «و» of a list; «حدث» goes on to his teachers
+    assert cp("وهب بن منبه") == ["وهب بن منبه"]
+    assert cp("نبانا محمد بن علي بن منصور") == ["محمد بن علی بن منصور"] and cp("اناه ابو بكر البرقاني") == ["ابو بکر البرقانی"]
+
+
+
 def test_whose_freedman_he_was_is_part_of_the_name_not_cut_at_the_prophet():
     assert sanad_parse.strip_nonname("ثوبان مولى رسول الله")["core"] == "ثوبان مولی رسول الله"
     assert sanad_parse.strip_nonname("عایشه ان رسول الله")["core"] == "عایشه"               # still cut

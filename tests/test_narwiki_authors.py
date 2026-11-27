@@ -139,5 +139,9 @@ def test_narrators_read_by_hand_become_wiki_persons_once_with_an_id_that_comes_f
     assert [x["value"] for x in store.fields_of(c, pid)].count("جعفر النيروسي") == 1 and "جعفر بن محمد بن شعبة" in [x["value"] for x in store.fields_of(c, pid)]
     assert lookup.wiki_people([got["x"]])[got["x"]]["name"] == "جعفر بن محمد النيروسي"
     assert nw_authors.narrators_apply(c, str(tmp_path / "none.json")) == {"_made": 0}
+    f.write_text(json.dumps(dict(persons=[dict(key="n-0123456789", id="wiki:" + nw_authors.narrator_token("n-0123456789"), name="رياح بن الفرج الدمشقي",
+                                               alias=["رياح بن الفرج الدمشقي"], conf="high", why="", n=2, book="تاريخ دمشق")]), ensure_ascii=False))
+    got = nw_authors.narrators_apply(c, str(f), why=nw_authors.BY_RULE)                  # the persons made by rule: the same way, their note says how sure
+    assert got.pop("_made") == 1 and "اطمینان به نبودنش در پایگاه‌ها: بالا" in " ".join(x["value"] for x in store.fields_of(c, store.by_ext(c, "wiki", got["n-0123456789"][5:])))
     shipped = json.load(open(nw_authors.NARRATORS_JSON, encoding="utf-8"))["persons"]
     assert len({p["key"] for p in shipped}) == len(shipped) >= 2 and all(p["name"] and p.get("note") for p in shipped)

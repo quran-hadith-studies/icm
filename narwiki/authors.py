@@ -224,10 +224,36 @@ def narrator_token(key: str) -> str:
     return hashlib.md5(("narrator:" + key).encode("utf-8")).hexdigest()[:12]
 
 
-def narrators_apply(c, path: Optional[str] = None, user: str = USER) -> dict:
-    """The narrators no database holds, read by hand from the chains (``icm/data/wiki_narrators.json``), as persons of the wiki: name, other
-    names, a note that says where he stands. {key: "wiki:<token>"}, with ``_made`` = how many were new (a person that exists only gets the
-    spellings the list has gained since)."""
+NARRATORS_AUTO_JSON = os.path.join(os.path.dirname(NARRATORS_JSON), "wiki_narrators_auto.json")
+BY_HAND = "راوی‌ای که نور و گراف دانش ندارند؛ با دست از سندها خوانده شده"
+BY_RULE = "راوی‌ای که نور و گراف دانش کسی همانندِ او ندارند؛ خودکار از نامِ کاملِ او در سندها ساخته شده (اطمینان در یادداشت)"
+
+
+AUTO_CONF = {"high": "بالا", "medium": "متوسط", "low": "پایین"}
+AUTO_WHY = {"": "هیچ شخصی با این نام و پدر در نور و گراف دانش نیست (مقایسه با همه‌ی فیلدهای هر دو پایگاه، بی‌نقطه و با یک حرف اختلاف)",
+            "near": "هم‌نام‌وپدرهایی در پایگاه‌ها هستند، ولی نسبت یا جدّ یا کنیه‌ی ثبت‌شده‌شان با این نام نمی‌خواند",
+            "era": "هم‌نام‌وپدرهایی در پایگاه‌ها هستند، ولی طبقه‌شان با راویانِ کنارِ او در سند نمی‌خواند",
+            "rare": "هیچ شخصی با این نام و پدر در پایگاه‌ها نیست، ولی یک واژه‌ی نام کمیاب است و با یک حرف اختلاف نامی رایج می‌شود (شاید تصحیف)",
+            "short": "هیچ شخصی با این نام و پدر در پایگاه‌ها نیست، ولی نام جز نام و پدر چیزی ندارد",
+            "kunya": "نام با کنیه آمده و پایگاه‌ها کنیه‌ها را کامل ندارند: شاید همان کسی باشد که با نامش ثبت است",
+            "ibn": "نام با «ابن …» آمده: شاید همان کسی باشد که با نامش ثبت است",
+            "second": "در نام دو رشته‌ی «بن» هست (کنیه و نسبت میانِ نام، یا دو نام در یک جا)",
+            "nofather": "نام بی‌پدر آمده است",
+            "odd": "نام واژه‌ای دارد که در هیچ نامی از پایگاه‌ها نیست (نامی کمیاب، تصحیف، یا بریده‌ی نادرستِ سند)"}
+
+
+def auto_note(p: dict) -> str:
+    """The wiki note of a person made by rule (``wiki_narrators_auto.json``): where the name stands and how sure it is that the databases
+    lack him."""
+    return (f"خودکار از نامِ کامل در سندهای v02 ساخته شده (۲۰۲۶-۱۱-۲۷): {p.get('n', 1)} جا، نخست در «{p.get('book', '')}». اطمینان به نبودنش در پایگاه‌ها: "
+            f"{AUTO_CONF.get(p.get('conf'), p.get('conf'))} — {AUTO_WHY.get(p.get('why') or '', '')}" + (f"؛ {p['more']}" if p.get("more") else "") + ".").replace("..", ".")
+
+
+def narrators_apply(c, path: Optional[str] = None, user: str = USER, why: str = BY_HAND) -> dict:
+    """The narrators no database holds, as persons of the wiki: name, other names, a note that says where he stands. Those read by hand
+    from the chains (``icm/data/wiki_narrators.json``) or, with ``path`` = ``NARRATORS_AUTO_JSON``, those made by rule for the full names
+    no database has anyone like (their note says how sure that is). {key: "wiki:<token>"}, with ``_made`` = how many were new (a person
+    that exists only gets the spellings the list has gained since)."""
     try:
         persons = json.load(open(path or NARRATORS_JSON, encoding="utf-8"))["persons"]
     except (FileNotFoundError, KeyError, ValueError):
@@ -237,8 +263,9 @@ def narrators_apply(c, path: Optional[str] = None, user: str = USER) -> dict:
         tok = narrator_token(p["key"])
         pid = store.by_ext(c, "wiki", tok)
         if pid is None:
-            fields = [("name", p["name"])] + [("alias", a) for a in p.get("alias") or []] + ([("note", p["note"])] if p.get("note") else [])
-            store.add_person(c, p["name"], fields, user, "راوی‌ای که نور و گراف دانش ندارند؛ با دست از سندها خوانده شده", wiki=tok)
+            note = p.get("note") or (auto_note(p) if p.get("conf") else "")
+            fields = [("name", p["name"])] + [("alias", a) for a in p.get("alias") or []] + ([("note", note)] if note else [])
+            store.add_person(c, p["name"], fields, user, why, wiki=tok)
             made += 1
         else:                                                    # a spelling read later is added to the person made before
             have = {f["value"] for f in store.fields_of(c, pid)}
@@ -339,7 +366,9 @@ def main(argv=None) -> int:
     json.dump(dict(authors=got), open(out, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"{made} persons made in {config.DB}; {len(got)} spellings -> {out}")
     nr = narrators_apply(c)
-    print(f"{nr.pop('_made')} narrators made by hand ({len(nr)} in {os.path.basename(NARRATORS_JSON)}): " + ", ".join(f"{k} {v}" for k, v in nr.items()))
+    print(f"{nr.pop('_made')} narrators made by hand ({len(nr)} in {os.path.basename(NARRATORS_JSON)})")
+    nr = narrators_apply(c, NARRATORS_AUTO_JSON, why=BY_RULE)
+    print(f"{nr.pop('_made')} narrators made by rule ({len(nr)} in {os.path.basename(NARRATORS_AUTO_JSON)})")
     return 0
 
 

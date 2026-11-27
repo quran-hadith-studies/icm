@@ -120,3 +120,134 @@ def test_a_name_nobody_fits_as_written_is_read_without_its_dots(people, monkeypa
     assert widefit.lead("حبيب بن سليمان بن سمرة", "sunni", True)["id"] == "kg:1"
     assert widefit.lead("طريف بن ناصح", "shia", True) is None                      # two words are too few, dots or no dots
     monkeypatch.setattr(widefit, "_index_dots", None)
+
+
+@pytest.fixture
+def alike(monkeypatch):
+    def put(*persons):
+        monkeypatch.setattr(widefit, "_index", widefit.make_index(persons))
+        monkeypatch.setattr(widefit, "_like_idx", None)
+        widefit._eq_memo.clear()
+        widefit._like_fits.cache_clear()
+    yield put
+    monkeypatch.setattr(widefit, "_like_idx", None)
+    widefit._eq_memo.clear()
+    widefit._like_fits.cache_clear()
+
+
+def test_a_written_name_by_its_parts(alike):
+    alike(widefit.kg_person(1, "علي بن محمد بن عبد الله بن بشران"))
+    s = widefit.shape("الشيخ أبو الحسين علي بن محمد بن بشران العدل البغدادي")
+    assert s == dict(form="name", ku=["ابو_حسين"], line=["علي", "محمد", "بشران"], attrs=["بغدادي"], second=False)       # the epithet is no evidence
+    assert widefit.shape("أبو بكر بن عياش")["form"] == "kunya" and widefit.shape("ابن عقيل الأنصاري") == dict(form="ibn", ku=[], line=["عقيل"], attrs=["انصاري"], second=False)
+    assert widefit.shape("العلامة نجم الدين عبد الغفار بن عبد الكريم القزويني")["line"] == ["عبد_غفار", "عبد_كريم"]
+    s = widefit.shape("إبراهيم بن أحمد أبو العباس بن سابور")
+    assert s["ku"] == ["ابو_عباس"] and s["attrs"] == ["سابور"] and s["second"]                    # the forefather he is known by, after the kunya
+    assert widefit.shape("نعيم بن عبد الله المجمر مولى عمر بن الخطاب")["attrs"] == ["مجمر"]        # whose freedman he was is another man's name
+
+
+def test_a_name_like_one_person_his_name_his_father_and_one_more_thing(alike):
+    alike(widefit.kg_person(1, "محمد بن المظفر بن موسى بن عيسى بن محمد", "محمد بن المظفر البزاز", "البغدادي", "البزاز"),
+          widefit.kg_person(2, "محمد بن المظفر بن علي", "", "الدينوري", ""),
+          widefit.kg_person(3, "علي بن محمد بن عبد الله بن بشران", "علي بن محمد الأموي", "الأموي", "المعدل", "بغداد", 17),
+          widefit.kg_person(4, "غضيف بن الحارث بن زنيم", "غضيف بن الحارث السكوني", "السكوني،الكندي", ""))
+    got = widefit.like("محمد بن مظفر بن موسى بن عيسى الحافظ البغدادي")
+    assert got["id"] == "kg:1" and got["strong"] and got["n"] == 1                     # (lead says nothing: «الحافظ» is none of his words)
+    assert widefit.lead("محمد بن مظفر بن موسى بن عيسى الحافظ البغدادي", "sunni") is None
+    got = widefit.like("أبو الحسين علي بن محمد بن بشران العدل البغدادي")
+    assert got["id"] == "kg:3" and not got["strong"] and got["ev"] >= 3                # a forefather skipped; the town he lived in for a nisba
+    got = widefit.like("غطيف بن الحارث الكندي")
+    assert got["id"] == "kg:4" and not got["strong"]                                   # a letter apart, and «غطيف» is nobody's name
+    assert widefit.like("محمد بن المظفر بن زيد") is None                               # both men have another grandfather
+    assert widefit.like("محمد بن المظفر الحلبي") == dict(id=None, label=None, strong=False, n=0, near=2, ev=0)      # namesakes, the nisba speaks against
+
+
+def test_several_alike_is_no_reading_and_one_by_name_and_father_only_is_weak(alike):
+    alike(widefit.kg_person(1, "سعيد بن محمد", ""), widefit.kg_person(2, "سعيد بن محمد", "سعيد بن محمد الثقفي", "الثقفي", ""),
+          widefit.kg_person(3, "عمر بن محمد بن عراك", "أبو حفص عمر بن محمد الحضرمي", "الحضرمي", ""), widefit.kg_person(4, "عمر بن محمد", ""))
+    got = widefit.like("سعيد بن محمد بن عبد الرحمن المخزومي")
+    assert got["id"] == "kg:1" and got["ev"] == 2 and not got["strong"] and got["near"] == 1      # the bare record may be he; nothing more to tell
+    got = widefit.like("أبو حفص عمر بن محمد")
+    assert got["id"] is None and got["n"] == 2                                         # his kunya is no third thing: the other record has none to compare
+    alike(widefit.kg_person(3, "عمر بن محمد بن عراك", "أبو حفص عمر بن محمد الحضرمي", "الحضرمي", ""))
+    assert widefit.like("أبو علي عمر بن محمد بن عراك") is None                          # another kunya than the database gives him
+
+
+def test_a_man_of_another_layer_than_the_neighbours_is_another(alike):
+    alike(widefit.kg_person(1, "أحمد بن زهير بن حرب", "أحمد بن أبي خيثمة", "النسائي", "", "", 11))
+    assert widefit.like("أحمد بن زهير بن حرب النسائي", 9, 0)["id"] == "kg:1"           # the narrator after him is of layer 9
+    assert widefit.like("أحمد بن زهير بن حرب النسائي", 2, 0) is None                   # … of layer 2: too far
+    assert widefit.like("أحمد بن زهير بن حرب النسائي", 0, 18) is None                  # the one before him is of layer 18
+
+
+def test_like_is_the_middle_level_when_strong_a_suggestion_when_not_and_open_similar_when_several(monkeypatch):
+    from icm.build import chain_narrators as cn
+    wk = dict(rejected=set())
+    def run(got, sugg=None, rejected=False, name="محمد بن مظفر بن موسى الحافظ"):
+        monkeypatch.setattr(widefit, "like", lambda core, lo=0, hi=0: got)
+        e = _place(name)
+        if sugg:
+            e["sugg"] = dict(id=sugg, rule="corpus_name", src="corpus")
+        k = "محمد بن مظفر بن موسي"
+        return identity._wide_like_links([(dict(wid="w", elems=[e]), None, [e], [k])], dict(rejected={(k, "kg:1")}) if rejected else wk), e
+    one = dict(id="kg:1", label="x", n=1, near=0, ev=4, strong=True)
+    n, e = run(one)
+    assert n == 1 and e["auto"]["rule"] == "wide_like" and e["auto"]["prec"] == widefit.LIKE_PREC
+    n, e = run(dict(one, strong=False, ev=3))
+    assert n == 0 and e["sugg"]["rule"] == "wide_like_weak"
+    n, e = run(dict(one, strong=False, ev=2))
+    assert n == 0 and e["sugg"]["rule"] == "wide_like_name" and e["sugg"]["prec"] == widefit.LIKE_NAME_PREC      # the only man of that name and father
+    n, e = run(dict(id=None, label=None, n=3, near=0, ev=0, strong=False))
+    assert e["alike"] == 3 and cn.OPEN_WHY(e, []) == "open:similar"
+    n, e = run(dict(id=None, label=None, n=0, near=2, ev=0, strong=False))
+    assert "alike" not in e and cn.OPEN_WHY(e, []) == "open:unlisted"                   # namesakes the nisba speaks against: a man to add
+    assert run(one, sugg="kg:2")[0] == 0 and run(one, sugg="kg:2")[1]["sugg"]["id"] == "kg:2"     # another rule's suggestion stands
+    assert run(one, sugg="kg:1")[0] == 1                                                # the same man suggested (the usage tables learnt him here) is no bar
+    assert run(dict(one, strong=False, ev=3), sugg="kg:1")[1]["sugg"]["rule"] == "corpus_name"
+    n, e = run(one, rejected=True)
+    assert n == 0 and e["alike"] == 1                                                   # the wiki refused him for this name
+
+
+def test_the_person_made_for_a_name_no_database_has_anyone_like(monkeypatch):
+    monkeypatch.setattr(identity, "NEW_PERSONS", {"رياح بن الفرج الدمشقي": ("wiki:aaa", "high"), "ابو حمزه الاسدي": ("wiki:bbb", "low"),
+                                                   "عمر بن رافع": ("wiki:ccc", "medium")})
+    def run(k, **more):
+        e = dict(_place(k), **more)
+        return identity._new_persons([(dict(wid="w", elems=[e]), None, [e], [k])]), e
+    n, e = run("رياح بن الفرج الدمشقي")
+    assert n == 1 and e["auto"] == dict(id="wiki:aaa", rule="new_person", n=1, tot=1, src="new_person", prec=0.9, conf="high")
+    n, e = run("عمر بن رافع")
+    assert n == 1 and e["auto"]["prec"] == 0.75 and e["auto"]["conf"] == "medium"
+    n, e = run("ابو حمزه الاسدي")
+    assert n == 0 and e["sugg"] == dict(id="wiki:bbb", rule="new_person_low", src="new_person", prec=0.5)       # not sure enough to be used unasked
+    assert run("رياح بن الفرج الدمشقي", sugg=dict(id="kg:1", rule="corpus_full"))[0] == 0                   # only where nothing else spoke
+    assert run("رياح بن الفرج الدمشقي", sugg=dict(id="wiki:aaa", rule="corpus_full"))[0] == 1               # (the usage tables learnt him from these places)
+    assert run("ابو حمزه الاسدي", sugg=dict(id="wiki:bbb", rule="book_full"))[1]["sugg"]["rule"] == "book_full"
+    assert run("رياح بن الفرج الدمشقي", alike=2)[0] == 0 and run("رياح بن الفرج الدمشقي", exact="kg:9")[0] == 0
+    assert "new_person" in identity.AUTO_SRC_FA and "new_person_low" in identity.SUGG_FA and "wide_like" in identity.AUTO_SRC_FA
+
+
+def test_a_name_that_is_a_read_name_but_for_dots_a_letter_or_an_epithet_is_suggested_its_person(monkeypatch):
+    monkeypatch.setattr(identity, "LIKE_WRITTEN", {"غطيف بن الحارث الكندي": dict(id="kg:4", how="typo", like="غضيف بن الحارث الكندي")})
+    monkeypatch.setattr(identity, "NEW_PERSONS", {"غطيف بن الحارث الكندي": ("wiki:aaa", "high")})
+    e = _place("غطيف بن الحارث الكندي")
+    assert identity._new_persons([(dict(wid="w", elems=[e]), None, [e], ["غطيف بن الحارث الكندي"])]) == 0
+    assert e["sugg"] == dict(id="kg:4", rule="like_written", src="like_written", prec=0.7) and "auto" not in e      # before a person of his own
+    e = dict(_place("غطيف بن الحارث الكندي"), auto=dict(id="kg:9", rule="twin"))
+    identity._new_persons([(dict(wid="w", elems=[e]), None, [e], ["غطيف بن الحارث الكندي"])])
+    assert "sugg" not in e and "like_written" in identity.SUGG_FA
+
+
+def test_the_shipped_persons_made_by_rule_and_the_names_like_a_read_one():
+    import json, os
+    from narwiki.authors import AUTO_WHY, NARRATORS_AUTO_JSON, NARRATORS_JSON, auto_note, narrator_token
+    if not os.path.exists(NARRATORS_AUTO_JSON):
+        pytest.skip("no persons made by rule yet")
+    ps = json.load(open(NARRATORS_AUTO_JSON, encoding="utf-8"))["persons"]
+    hand = json.load(open(NARRATORS_JSON, encoding="utf-8"))["persons"]
+    assert len({p["key"] for p in ps}) == len(ps) and not {p["key"] for p in ps} & {p["key"] for p in hand}
+    assert all(p["id"] == "wiki:" + narrator_token(p["key"]) and p["conf"] in identity.NEW_PERSON_PREC and p["name"] and p["alias"] and p["why"] in AUTO_WHY and "اطمینان" in auto_note(p) for p in ps)
+    spell = [a for p in ps for a in p["alias"]]
+    assert len(spell) == len(set(spell))                                    # a written name is one person's
+    assert not set(spell) & set(identity.MANUAL_NAMES) and not set(spell) & set(identity.MANUAL_WORDING) and not set(spell) & set(identity.LIKE_WRITTEN)
+    assert all(v["id"].startswith(("kg:", "noor:", "wiki:")) and v["how"] in identity.LIKE_WRITTEN_PREC for v in identity.LIKE_WRITTEN.values())

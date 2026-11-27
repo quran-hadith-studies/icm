@@ -10,6 +10,9 @@ fits.
 
 Measured on the written names the databases themselves tie to a person (``names.sqlite`` «form», where ``_clear_lead`` says nothing):
 see ``STRONG_PREC`` / ``WEAK_PREC``. On v02's table (identify 40) it reads about 12,000 of the open places and 7,000 more as suggestions.
+
+``like`` (identify 42) is the second reading, for a name nobody fits word for word: the one person it is *like* (his name, his father
+and one more thing of his, nothing against), with epithets set aside, the KG's towns as nisbas and the neighbours' layers.
 """
 import itertools
 import re
@@ -74,9 +77,9 @@ def words(s: str) -> List[str]:
     return out
 
 
-def kg_person(rid, name: str, nickname: str = "", nasab: str = "", profession: str = "") -> Optional[dict]:
+def kg_person(rid, name: str, nickname: str = "", nasab: str = "", profession: str = "", iqama: str = "", tabaka: int = 0) -> Optional[dict]:
     """A KG person's fields: ``L`` his name with his fathers', ``F`` the name he is known by, ``A`` his nisbas and crafts (the KG keeps
-    them apart), ``KU`` the kunya his known-by name opens with."""
+    them apart), ``KU`` the kunya his known-by name opens with; ``T`` the towns he lived in and ``tab`` his layer (for ``like``)."""
     l0, k0 = words(name), words(nickname)
     a = {_bare(t) for t in words(re.sub("[،,:؛]", " ", f"{nasab or ''} {profession or ''}")) if t not in SKIP}
     a |= {_bare(t) for t in k0 + l0 if _nisba(t)}
@@ -84,7 +87,8 @@ def kg_person(rid, name: str, nickname: str = "", nasab: str = "", profession: s
     if not lab:
         return None
     ku = {k0[0]} if k0 and k0[0].startswith("ابو_") and not lab[0].startswith("ابو_") else set()
-    return dict(id=f"kg:{rid}", db="kg", label=name, known=nickname or None, L=lab, A=a, KU=ku,
+    return dict(id=f"kg:{rid}", db="kg", label=name, known=nickname or None, L=lab, A=a, KU=ku, tab=tabaka or 0,
+                T={_bare(t) for t in words(re.sub("[،,:؛]", " ", iqama or "")) if t not in SKIP},
                 F=[[_bare(t) for t in k0 if t not in SKIP]] if k0 and k0 != l0 else [])
 
 
@@ -118,8 +122,8 @@ def index() -> tuple:
     with _lock:
         if _index is None:
             from . import identity
-            kg = [kg_person(r["id"], r["name"], r["nickname"], r["nasab"], r["profession"])
-                  for r in corpus.conn("kg").execute("select id, name, nickname, nasab, profession from rawis")]
+            kg = [kg_person(r["id"], r["name"], r["nickname"], r["nasab"], r["profession"], r["iqama"], r["tabaka"])
+                  for r in corpus.conn("kg").execute("select id, name, nickname, nasab, profession, iqama, tabaka from rawis")]
             noor = [noor_person(rid, r["name"], r["alts"]) for rid, r in identity.noor_index()["ravis"].items()]
             _index = make_index(kg + noor)
     return _index
@@ -265,3 +269,296 @@ def father(pid: str) -> Optional[Tuple[str, bool]]:
     if any(p["L"] != best["L"][:len(p["L"])] and best["L"] != p["L"][:len(best["L"])] for p in fits[1:]):
         return None
     return best["id"], common(best) >= 3
+
+
+# ---- a name like a person's: what ``lead`` asks for, loosened ---------------------------------------------------------------------
+# ``lead`` wants every written word to be the person's, as written. A name of a late chain misses that by little: an epithet after the
+# name («… بن بشران العدل»), a kunya before it the database gives too, a town for a nisba («البغدادي» of a man the KG says lived in
+# «بغداد»), a letter or a dot («غطيف» for «غضيف»). ``like`` counts such evidence and says who the name may be: one person (surely, or
+# as a suggestion) or several.
+EPITHETS = TITLES | {_wk(x) for x in ("الحافظ العدل المعدل الثقة الفقيه القاضي المقري المقرئ الزاهد الصوفي الواعظ الخطيب الاديب النحوي اللغوي المحدث المزكي "
+                                      "الشاهد الامين الشيخ الصالح العابد الورع الامام الاصم الضرير الاعور الاعرج المكفوف المفسر المذكر الوراق المؤدب المعلم "
+                                      "الكاتب الاخباري النسابة الشاعر المتكلم الطبيب الصدوق الدين التاجر الامير الوزير الحاجب الرئيس الاجل السيد الشريف").split()}
+# «مولى فلان», «صاحب …»: what follows is another man's name, no evidence for this one
+RELATED = {_wk(x) for x in "مولى صاحب اخو اخي اخت جد عم خال ختن صهر كاتب غلام وراق امام قاضي خادم مؤذن خطيب نزيل راوي والد وصي ربيب زوج جار شيخ امرأة سبط حفيد مستملي بياع".split()}
+LINKS = {"بن", "ابن", "بنت"}
+# measured on the written names the databases tie to a person themselves and no other rule reads: strong 43 of 51 (84%; of the 8, 5 are
+# the same man held twice or under the name the tag does not use), three things of his but not as written (a letter, a dot, a skipped
+# forefather) 162 of 204 (79%), his name and his father and nothing more to tell, when he is the only such man, 701 of 977 (72%: of names
+# the databases hold; in a late chain, whose men they often lack, less)
+LIKE_PREC = 0.9
+LIKE_WEAK_PREC = 0.8
+LIKE_NAME_PREC = 0.6
+_like_idx: Optional[dict] = None
+_eq_memo: dict = {}
+
+
+def _lw(t: str) -> str:
+    """A word as loosely as two spellings of a name differ: no article, no hamza, no dots."""
+    return rasm(_bare(t).replace("ء", "").replace("ئ", "ي").replace("ؤ", "و"))
+
+
+def _ed1(a: str, b: str) -> bool:
+    """One letter apart (changed, dropped, added, or two neighbours swapped)."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        d = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(d) <= 1 or (len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]])
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i:] == b[i + 1:]
+
+
+def like_index() -> dict:
+    """What ``like`` looks persons up by: loose first name, loose kunya, loose word of the line; how many persons carry a word."""
+    global _like_idx
+    people, _ = index()
+    with _lock:
+        if _like_idx is None:
+            ism, kun, anyw, freq = defaultdict(set), defaultdict(set), defaultdict(set), defaultdict(int)
+            for pid, p in people.items():
+                ism[_lw(p["L"][0])].add(pid)
+                for f in p["F"]:
+                    if f:
+                        ism[_lw(f[0])].add(pid)
+                for t in p["KU"]:
+                    kun[_lw(t)].add(pid)
+                for t in p["L"][1:]:
+                    anyw[_lw(t)].add(pid)
+                for t in set(p["L"]) | p["A"]:
+                    freq[t] += 1
+            near = defaultdict(set)                             # a word less one letter -> the words it may be
+            for w in set(ism) | set(anyw):
+                if len(w) >= 4:
+                    near[w].add(w)
+                    for i in range(len(w)):
+                        near[w[:i] + w[i + 1:]].add(w)
+            _like_idx = dict(ism=dict(ism), kun=dict(kun), anyw=dict(anyw), freq=dict(freq), near=dict(near),
+                             first={p["L"][0] for p in people.values()})
+    return _like_idx
+
+
+def _eq(a: str, b: str) -> float:
+    """How two words agree: 2 the same word, 1.5 the same but for dots / hamza, 1 a letter apart when one of the two is a word the
+    databases hardly have (a slip of the pen gives a rare word; «عمر» and «عمرو» are two names), 0."""
+    if a == b:
+        return 2
+    key = (a, b) if a < b else (b, a)
+    v = _eq_memo.get(key)
+    if v is None:
+        x, y, freq = _lw(a), _lw(b), like_index()["freq"]
+        if a.replace("_", "") == b.replace("_", ""):
+            v = 2
+        elif x == y:
+            v = 1.5
+        elif min(len(x), len(y)) >= 4 and _ed1(x, y) and min(freq.get(_bare(a), 0), freq.get(_bare(b), 0)) < 5 and ("_" in a) == ("_" in b):
+            v = 1
+        else:
+            v = 0
+        _eq_memo[key] = v
+    return v
+
+
+def shape(core: str) -> Optional[dict]:
+    """A written name by its parts: ``form`` name («محمد بن أحمد …»), kunya («أبو بكر بن عياش», «أبو حمزة الأسدي») or ibn («ابن عقيل
+    الأنصاري»); ``ku`` the kunyas written with it; ``line`` he and his fathers; ``attrs`` his nisbas, crafts and the forefather he is
+    known by («… ابن بشران»), without epithets; ``second`` when a second line of fathers stands among them (two names in one place, or
+    the name after the kunya and the nisba)."""
+    first = like_index()["first"]
+    w, i = words(core), 0
+    n = len(w)
+    if not n:
+        return None
+    while i < n - 1:
+        if i < n - 2 and w[i + 1] == "الدين":                   # «العلامة نجم الدين …»
+            i += 2
+        elif w[i] in TITLES:
+            i += 1
+        else:
+            break
+    kus = []
+    if i < n - 1 and w[i].startswith("ابو_") and w[i + 1] not in LINKS and not w[i + 1].startswith("ابو_") and not _nisba(w[i + 1]) \
+            and (_bare(w[i + 1]) in first or w[i + 1].startswith("عبد_")):
+        kus.append(w[i])
+        i += 1
+    form = "name"
+    if w[i] in ("ابن", "بن") and i + 1 < n:
+        form, i = "ibn", i + 1
+    elif w[i].startswith(("ابو_", "ام_")):
+        form = "kunya"
+    if w[i] in LINKS:
+        return None
+    line = [_bare(w[i])]
+    i += 1
+    while i + 1 < n and w[i] in LINKS and w[i + 1] not in LINKS:
+        line.append(_bare(w[i + 1]))
+        i += 2
+    attrs, second = [], False
+    while i < n:
+        t = w[i]
+        if t in LINKS:
+            second = True
+            if i + 1 < n:
+                attrs.append(_bare(w[i + 1]))
+            i += 2
+            continue
+        if t in RELATED:
+            break
+        if t.startswith("ابو_"):
+            kus.append(t)
+        elif t not in EPITHETS:
+            attrs.append(_bare(t))
+        i += 1
+    return dict(form=form, ku=kus, line=line, attrs=attrs, second=second)
+
+
+def compare(P: dict, p: dict) -> Optional[dict]:
+    """How a written name (``shape``) and a person stand: ``v`` same (his name, his father and one more thing of his: a forefather, a
+    nisba, a craft, a town; nothing against), possible (nothing against, nothing more for), unlikely (his name and father,
+    but the nisba written is none of the ones the database gives him), or None: another man (another first name or father, a forefather
+    the line has otherwise, another kunya). ``tight``: every word agrees as written."""
+    line, at = P["line"], P["attrs"]
+    L, A = p["L"], p["A"] | p.get("T", set())
+    fw = {t for f in p["F"] for t in f}
+    tight, gaps, miss, m, fskip = True, 0, [], 1, False
+    if P["form"] == "name":
+        e0 = _eq(line[0], L[0])
+        if not e0:
+            return None
+        tight, j, father = e0 == 2, 1, False
+        for n, w in enumerate(line[1:]):
+            hit = next(((i, e) for i in range(j, len(L)) for e in (_eq(w, L[i]),) if e), None)
+            if hit:
+                father |= n == 0 and hit[0] == 1
+                gaps += hit[0] > j
+                j, m, tight = hit[0] + 1, m + 1, tight and hit[1] == 2
+            else:
+                miss.append((w, j < len(L)))
+        fskip = len(line) >= 2 and not father and not any(len(f) >= 2 and _eq(f[0], line[0]) and _eq(f[1], line[1]) for f in p["F"])
+    elif P["form"] == "kunya":
+        k = line[0]
+        own = _eq(k, L[0]) == 2
+        if not (own or k in p["KU"] or any(f and f[0] == k for f in p["F"])):
+            return None
+        for w in line[1:]:                                      # «أبو بكر بن عياش»: the father after the kunya
+            if any(_eq(w, x) for x in L[1 if own else 0:]):
+                m += 1
+            else:
+                miss.append((w, True))
+    else:                                                       # «ابن عقيل»: a forefather he is known by
+        k = line[0]
+        if not (any(_eq(k, x) for x in L[1:]) or any(len(f) >= 2 and f[0] in ("ابن", "بن") and _eq(k, f[1]) for f in p["F"])):
+            return None
+        miss = [(w, True) for w in line[1:] if not any(_eq(w, x) for x in L)]
+    am = au = 0
+    his = A | fw | set(L[1:])
+    for a in at:
+        e = max((_eq(a, x) for x in his), default=0)
+        if e:
+            am, tight = am + 1, tight and e == 2
+        else:
+            au += 1
+    for w, inside in list(miss):                                # a forefather the line does not reach, but the man is known by him
+        e = max((_eq(w, x) for x in A | fw), default=0)
+        if e:
+            am, tight = am + 1, tight and e == 2
+            miss.remove((w, inside))
+    kum = kuc = 0
+    for k in P["ku"]:
+        if p["KU"]:
+            kum, kuc = (1, kuc) if k in p["KU"] else (kum, 1)
+    if kuc or any(inside for _, inside in miss):
+        return None
+    ev = m + am                                                 # (his kunya is no third thing: the KG gives few men theirs, so the one
+    if fskip:                                                   #  it gives it to is not the only «أبو حفص عمر بن محمد»)
+        v = "possible" if ev >= 3 else None
+    elif P["form"] == "ibn":
+        v = "possible" if am else None
+    elif P["form"] == "kunya":
+        v = "same" if ev >= 3 and not au else "possible" if ev >= 2 and (am or m >= 2) else None
+    elif ev >= 3 and not P["second"] and (not au or (ev >= 4 and not gaps)):
+        v = "same"
+    elif ev >= 3:
+        v = "unlikely" if gaps and au and A else "possible"
+    elif m >= 2:
+        v = "unlikely" if (au and A) or (miss and len(L) > 2) else "possible"
+    elif (am or kum) and len(line) == 1:
+        v = "possible"
+    else:
+        v = None
+    return dict(v=v, ev=ev + kum, tight=tight and not gaps) if v else None
+
+
+def _like_candidates(P: dict) -> set:
+    x, people = like_index(), index()[0]
+
+    def spellings(w, table):
+        y = _lw(w)
+        out = {y} if y in table else set()
+        if len(y) >= 4:
+            for v in [y] + [y[:i] + y[i + 1:] for i in range(len(y))]:
+                out |= {z for z in x["near"].get(v, ()) if z in table and _ed1(y, z)}
+        return out
+    line = P["line"]
+    if P["form"] == "kunya":
+        k = _lw(line[0])
+        return x["kun"].get(k, set()) | x["ism"].get(k, set())
+    if P["form"] == "ibn":
+        return x["anyw"].get(_lw(line[0]), set())
+    ids = set()
+    for y in spellings(line[0], x["ism"]):
+        ids |= x["ism"][y]
+    if len(line) >= 2:
+        f = set()
+        for y in spellings(line[1], x["anyw"]):
+            f |= x["anyw"][y]
+        return (ids & f) | {i for i in ids - f if any(len(fm) >= 2 and _eq(fm[1], line[1]) for fm in people[i]["F"])}
+    g, post = set(), index()[1]
+    for a in P["attrs"]:                                        # no father written: the men of that name with one of his nisbas, his kunya
+        g |= ids & post.get(a, set())
+    for k in P["ku"]:
+        g |= ids & x["kun"].get(_lw(k), set())
+    return g
+
+
+@lru_cache(maxsize=300_000)
+def _like_fits(core: str) -> tuple:
+    """(the name's shape, every person it may be with how they compare): the part of ``like`` that does not hang on the neighbours."""
+    people = index()[0]
+    P = shape(core)
+    if not P or (len(P["line"]) < 2 and not P["attrs"] and not P["ku"]):
+        return None, ()
+    return P, tuple((c, people[pid]) for pid in sorted(_like_candidates(P)) for c in (compare(P, people[pid]),) if c)
+
+
+def like(core: str, lo: int = 0, hi: int = 0) -> Optional[dict]:
+    """Who a written name may be when nobody fits it word for word (``lead``): {id, label, strong, n, near, ev}. ``n`` persons it may
+    be; with one, ``id`` is he, and ``strong`` says his name, his father and one more thing of his agree as written with nothing against
+    (``LIKE_PREC``); with ``ev`` 3 and more (three things of his) he is a suggestion; with 2 (his name and his father, nothing more to
+    tell) only a man the name may be. ``near``: men of his name and father the nisba speaks against (``unlikely``). ``lo`` /
+    ``hi``: the KG layers of the settled narrators after / before him in the chain (0 unknown): two neighbours stand 0 to 4 layers
+    apart in 97% of the chains, so a man of the KG outside that window is another."""
+    P, found = _like_fits(core)
+    if not P:
+        return None
+    same, poss, near = [], [], 0
+    for c, p in found:
+        t = p.get("tab") or 0
+        if t and ((lo and not lo - 1 <= t <= lo + 5) or (hi and not hi - 5 <= t <= hi + 1)):
+            continue
+        if c["v"] == "unlikely":
+            near += 1
+        else:
+            (same if c["v"] == "same" else poss).append((c, p))
+    fits = same or poss
+    if not fits:
+        return dict(id=None, label=None, strong=False, n=0, near=near, ev=0) if near else None
+    if any(not _same(fits[0][1], p) for _, p in fits[1:]):
+        return dict(id=None, label=None, strong=False, n=len(fits), near=near, ev=0)
+    c, p = max(fits, key=lambda x: (x[0]["tight"], x[0]["ev"], x[1]["id"]))
+    return dict(id=p["id"], label=p["label"], n=1, near=near, ev=c["ev"] if same else min(c["ev"], 3) if c["ev"] >= 3 else 2,
+                strong=bool(same) and c["tight"] and P["form"] == "name" and len(P["line"]) >= 2 and not P["second"])
