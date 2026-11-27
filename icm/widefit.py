@@ -535,16 +535,12 @@ def _like_fits(core: str) -> tuple:
     return P, tuple((c, people[pid]) for pid in sorted(_like_candidates(P)) for c in (compare(P, people[pid]),) if c)
 
 
-def like(core: str, lo: int = 0, hi: int = 0) -> Optional[dict]:
-    """Who a written name may be when nobody fits it word for word (``lead``): {id, label, strong, n, near, ev}. ``n`` persons it may
-    be; with one, ``id`` is he, and ``strong`` says his name, his father and one more thing of his agree as written with nothing against
-    (``LIKE_PREC``); with ``ev`` 3 and more (three things of his) he is a suggestion; with 2 (his name and his father, nothing more to
-    tell) only a man the name may be. ``near``: men of his name and father the nisba speaks against (``unlikely``). ``lo`` /
-    ``hi``: the KG layers of the settled narrators after / before him in the chain (0 unknown): two neighbours stand 0 to 4 layers
-    apart in 97% of the chains, so a man of the KG outside that window is another."""
+def _like_window(core: str, lo: int, hi: int) -> tuple:
+    """(shape, [(how, person)] same, [(how, person)] possible, how many the nisba speaks against) of the persons a name is like, the KG
+    persons outside the neighbours' layers left out."""
     P, found = _like_fits(core)
     if not P:
-        return None
+        return None, [], [], 0
     same, poss, near = [], [], 0
     for c, p in found:
         t = p.get("tab") or 0
@@ -554,6 +550,33 @@ def like(core: str, lo: int = 0, hi: int = 0) -> Optional[dict]:
             near += 1
         else:
             (same if c["v"] == "same" else poss).append((c, p))
+    return P, same, poss, near
+
+
+def like_fits(core: str, lo: int = 0, hi: int = 0) -> List[List[dict]]:
+    """The men ``like`` weighs for a name (those agreeing with nothing against, else the possible ones), as groups of records: one man
+    both databases hold, or one database twice (``_same``), is one group. What a name several persons are like (``n`` > 1) may be."""
+    P, same, poss, _ = _like_window(core, lo, hi)
+    out: List[List[dict]] = []
+    for _, p in same or poss:
+        g = next((g for g in out if _same(g[0], p)), None)
+        if g is None:
+            out.append([p])
+        else:
+            g.append(p)
+    return out
+
+
+def like(core: str, lo: int = 0, hi: int = 0) -> Optional[dict]:
+    """Who a written name may be when nobody fits it word for word (``lead``): {id, label, strong, n, near, ev}. ``n`` persons it may
+    be; with one, ``id`` is he, and ``strong`` says his name, his father and one more thing of his agree as written with nothing against
+    (``LIKE_PREC``); with ``ev`` 3 and more (three things of his) he is a suggestion; with 2 (his name and his father, nothing more to
+    tell) only a man the name may be. ``near``: men of his name and father the nisba speaks against (``unlikely``). ``lo`` /
+    ``hi``: the KG layers of the settled narrators after / before him in the chain (0 unknown): two neighbours stand 0 to 4 layers
+    apart in 97% of the chains, so a man of the KG outside that window is another."""
+    P, same, poss, near = _like_window(core, lo, hi)
+    if not P:
+        return None
     fits = same or poss
     if not fits:
         return dict(id=None, label=None, strong=False, n=0, near=near, ev=0) if near else None

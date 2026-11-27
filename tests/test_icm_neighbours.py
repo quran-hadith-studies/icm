@@ -1018,3 +1018,18 @@ def test_an_uncle_or_a_mother_read_by_hand_is_the_relative_after_the_settled_nar
     rel = dict(_place("عمی"), kind="relative")
     n = identity._neighbour_links([(dict(wid="w", elems=[base, rel], tradition="sunni"), None, [base, rel], ["عبيد الله بن سعد", "عمه"])], {"w": "sunni"}, dict(approved={}, rejected=set()))
     assert n == 1 and rel["auto"]["id"] == "kg:8513" and rel["auto"]["rule"] == "relative_by_hand"
+
+
+def test_a_book_a_siglum_or_a_verb_of_meeting_before_a_name_and_a_broken_first_word_when_a_place_is_read():
+    from icm import identity, sanad_parse
+    from icm.text import norm
+    for written, name in (("المناقب لابن شهراشوب حفص بن غياث", "حفص بن غياث"), ("قرب الاسناد هارون بن مسلم", "هارون بن مسلم"),
+                          ("كا علي بن ابراهيم", "علي بن ابراهيم"), ("جلست الى سعيد بن المسيب", "سعيد بن المسيب"),
+                          ("بو بكر بن نمير", "ابو بكر بن نمير"), ("الرحمن بن ابي ليلى", "عبد الرحمن بن ابي ليلى"),
+                          ("ني سعيد بن معن القرشي", "سعيد بن معن القرشي"), ("ابونصر التمار", "ابو نصر التمار")):
+        assert identity.clean_parts(written) == [" ".join(norm(name).split())], written
+        assert sanad_parse.strip_nonname(written, False)["core"] == " ".join(norm(written).split())     # which places a chain has: as it was
+    assert identity.clean_parts("كا") == [norm("كا")] and identity.not_a_narrator("كا") == "siglum"     # alone it is still a siglum
+    assert identity.clean_parts("كنز الكراجكي") == [norm("الكراجكي")] and identity.clean_parts("كنز العمال") == [norm("كنز العمال")]
+    assert identity.clean_parts("الرحمن الخثعمي") == [norm("الرحمن الخثعمي")]                         # mended only before «بن»
+    assert identity.not_a_narrator("صلاة المكروب") == "wording" and identity.not_a_narrator("اجتمع بنو عبد المطلب") == "wording"

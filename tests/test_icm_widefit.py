@@ -251,3 +251,75 @@ def test_the_shipped_persons_made_by_rule_and_the_names_like_a_read_one():
     assert len(spell) == len(set(spell))                                    # a written name is one person's
     assert not set(spell) & set(identity.MANUAL_NAMES) and not set(spell) & set(identity.MANUAL_WORDING) and not set(spell) & set(identity.LIKE_WRITTEN)
     assert all(v["id"].startswith(("kg:", "noor:", "wiki:")) and v["how"] in identity.LIKE_WRITTEN_PREC for v in identity.LIKE_WRITTEN.values())
+
+
+def test_the_men_a_name_is_like_one_group_for_a_man_both_databases_hold(alike):
+    alike(widefit.kg_person(1, "عبد الله بن نافع بن أبي نافع", "", "المخزومي"), widefit.noor_person(5, "عبد الله بن نافع بن أبي نافع المخزومي"),
+          widefit.kg_person(2, "عبد الله بن نافع بن ثابت بن عبد الله بن الزبير"))
+    gs = widefit.like_fits("عبد الله بن نافع")
+    assert sorted(sorted(p["id"] for p in g) for g in gs) == [["kg:1", "noor:5"], ["kg:2"]]
+    assert widefit.like("عبد الله بن نافع")["id"] is None                                 # (like counts the records: 3)
+    assert [[p["id"] for p in g] for g in widefit.like_fits("عبد الله بن نافع الصايغ")] == [["kg:2"]]      # his nisba is not the Makhzumi's
+
+
+def test_of_the_men_a_name_is_like_the_one_next_to_both_neighbours(monkeypatch):
+    from icm import neighbours
+    from icm.build import corpus_ctx
+    wk = dict(rejected=set())
+    groups = [[dict(id="kg:1")], [dict(id="kg:2"), dict(id="noor:7")], [dict(id="kg:3")]]
+    monkeypatch.setattr(widefit, "like_fits", lambda core, lo=0, hi=0: groups)
+    monkeypatch.setattr(widefit, "_index", ({}, {}))
+
+    def run(teachers, students, table=None, sugg=None, k="عبد الله بن نافع الصايغ"):
+        monkeypatch.setattr(neighbours, "around", lambda pid: ({"kg:10": (teachers, {}), "kg:20": ({}, students)}.get(pid, ({}, {}))))
+        monkeypatch.setattr(corpus_ctx, "pair", lambda a, b: (table or {}).get((a, b), 0))
+        s, t = dict(_place("مطرف"), exact="kg:10"), dict(_place("مالك"), exact="kg:20")
+        e = dict(_place(k), alike=3)
+        if sugg:
+            e["sugg"] = dict(id=sugg, rule="corpus_pn", src="corpus")
+        places = [s, e, t]
+        return identity._alike_links([(dict(wid="w", elems=places), None, places, ["مطرف", k, "مالك"])], wk), e
+    n, e = run({"kg:1": 4}, {"kg:1": 2})
+    assert n == 1 and e["auto"]["rule"] == "alike_both" and e["auto"]["id"] == "kg:1" and e["auto"]["prec"] == identity.ALIKE_PREC
+    n, e = run({}, {"noor:7": 1}, table={("kg:10", "kg:2"): 3})
+    assert n == 1 and e["auto"]["id"] == "kg:2"                              # v02's own pairs on one side, the other record of the man on the other
+    n, e = run({"kg:1": 4, "kg:3": 3}, {"kg:1": 2})
+    assert n == 0 and e["sugg"]["rule"] == "alike_both_top"                  # another man next to the student too
+    n, e = run({"kg:1": 40}, {})
+    assert n == 0 and e["sugg"]["rule"] == "alike_one_side" and e["sugg"]["prec"] == identity.ALIKE_ONE_PREC
+    assert "sugg" not in run({"kg:1": 4, "kg:3": 2}, {})[1]                  # one side, no clear lead
+    assert run({"kg:1": 4}, {"kg:1": 2}, sugg="kg:2")[0] == 0                # a usage table reads it as another man
+    assert run({"kg:1": 4}, {"kg:1": 2}, sugg="kg:1")[0] == 1                # … or as the same one (learnt from this rule's places)
+    assert run({"kg:1": 4}, {"kg:1": 2}, k="عبد الله")[0] == 0               # (a full name only)
+    groups.append([dict(id=f"noor:{next(iter(identity.INFALLIBLE_IDS))}")])
+    monkeypatch.setattr(widefit, "like_fits", lambda core, lo=0, hi=0: groups)
+    imam = groups[-1][0]["id"]
+    assert run({"kg:1": 4, imam: 1}, {"kg:1": 2})[0] == 0                   # an Imam beside a neighbour: left to the reader
+    assert run({"kg:1": 4}, {"kg:1": 2})[0] == 1                             # … not when he stands nowhere near
+    assert "alike_both" in identity.AUTO_SRC_FA and {"alike_both_top", "alike_one_side"} <= set(identity.SUGG_FA)
+
+
+def test_a_name_an_outside_dictionary_gives_beside_the_neighbour_is_a_suggestion(monkeypatch):
+    k = "محمد بن زكريا المروروذي"
+    monkeypatch.setattr(identity, "SOURCE_LINKS", {k: {"student|kg:5": ["kg:46753", ["tarikh_baghdad:1"]], "teacher|kg:6": ["kg:46753", ["itqan:9"]]}})
+
+    def run(stu, tea, **more):
+        s, t = dict(_place("عمر"), exact=stu), dict(_place("موسى"), exact=tea)
+        e = dict(_place(k), **more)
+        places = [s, e, t]
+        return identity._source_links([(dict(wid="w", elems=places), None, places, ["عمر", k, "موسى"])]), e
+    n, e = run("kg:5", "kg:99")
+    assert n == 1 and e["sugg"] == dict(id="kg:46753", rule="source_entry", src="source", prec=identity.SOURCE_PREC, refs=["tarikh_baghdad:1"])
+    assert run("kg:98", "kg:6")[0] == 1 and run("kg:98", "kg:99")[0] == 0     # the neighbour the entry names, on its side
+    assert run("kg:5", "kg:6", sugg=dict(id="kg:1", rule="corpus_n"))[0] == 0 and run("kg:5", "kg:6", amb=["kg:2"])[0] == 0
+    assert "source_entry" in identity.SUGG_FA
+
+
+def test_the_shipped_source_links_are_ids_only():
+    import json, os
+    p = os.path.join(os.path.dirname(identity.__file__), "data", "source_links.json")
+    if not os.path.exists(p):
+        pytest.skip("no source links yet")
+    links = json.load(open(p, encoding="utf-8"))["links"]
+    assert links and all(s.split("|")[0] in ("student", "teacher") and v[0].split(":")[0] in ("kg", "noor") and v[1]
+                         for got in links.values() for s, v in got.items())

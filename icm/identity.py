@@ -36,6 +36,7 @@ from .text import norm, strip_tags, token_offsets, tokens
 _IMAMS = json.load(open(config.HERE + "/narrators/data/imam_reigns.json", encoding="utf-8"))["imams"]
 INFALLIBLE_IDS = {v["ravi_id"] for k, v in _IMAMS.items() if v.get("ravi_id") and k not in ("unspecified", "lam_yarwi")}
 PROPHET_ID = _IMAMS["prophet"]["ravi_id"]
+_INFALLIBLE_PIDS = {f"noor:{i}" for i in INFALLIBLE_IDS}
 # father of each Imam (for «عن أبيه»)
 FATHER = {"hasan": "ali", "husayn": "ali", "sajjad": "husayn", "baqir": "sajjad", "sadiq": "baqir", "kazim": "sadiq",
           "rida": "kazim", "jawad": "rida", "hadi": "jawad", "askari": "hadi", "mahdi": "askari", "fatima": "prophet"}
@@ -1103,6 +1104,8 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     n_auto += _clear_lead_links(rows)                           # a name only one database person fits word for word
     n_auto += _wide_lead_links(rows, trad, wk)                  # a full name against every field both databases hold of a person
     n_auto += _wide_like_links(rows, wk)                        # … and the one person it is like, when nobody fits it word for word
+    n_auto += _alike_links(rows, wk)                            # … or, when several are like it, the one next to both neighbours
+    _source_links(rows)                                       # … or the one a biographical dictionary outside the databases names beside them
     n_auto += _neighbour_links(rows, trad, wk)
     n_auto += _new_persons(rows)                                # a full name no database has anyone like: the person made for it in the wiki
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
@@ -1276,6 +1279,112 @@ def _wide_like_links(rows, wk: dict) -> int:
                 e["sugg"] = dict(id=got["id"], rule="wide_like_weak", src="wide_like", prec=widefit.LIKE_WEAK_PREC)
             else:
                 e["sugg"] = dict(id=got["id"], rule="wide_like_name", src="wide_like", prec=widefit.LIKE_NAME_PREC)
+    return n
+
+
+ALIKE_PREC = 0.9             # both neighbours: 99.9% of 17,500 places the sources settle themselves (own hadith left out); on open places 56 of 62 read by hand
+ALIKE_TOP_PREC = 0.9         # both neighbours, but another man is next to one of them too: 94-99%
+ALIKE_ONE_PREC = 0.6         # one neighbour, ten times the next man: 99% where the man is in the databases, about half on open places read by hand
+ALIKE_RATIO = 5
+AUTO_SRC_FA["alike_both"] = ("چند شخص در دو پایگاه به این نام می‌مانند، ولی تنها یکی از آن‌ها هم شاگردِ راویِ پس از این جاست و هم استادِ راویِ پیش از آن "
+                             "(در سندهای نور و گراف دانش و جاهای تعیین‌شده‌ی پیکره)؛ دیگران کنار هیچ‌یک نیستند یا پنج برابر کمتر "
+                             "(بر جاهایی که پایگاه‌ها خود تعیین کرده‌اند ۹۹٫۹٪ درست؛ امامان در این قاعده نیستند)")
+SUGG_FA["alike_both_top"] = ("«{name}» به چند شخص می‌ماند؛ تنها یکی از آن‌ها کنارِ هر دو راویِ همسایه آمده، ولی شخصِ دیگری هم کنارِ یکی از آن دو هست")
+SUGG_FA["alike_one_side"] = ("«{name}» به چند شخص می‌ماند؛ یکی از آن‌ها دست‌کم ده بار بیشتر از دیگران کنارِ یکی از راویانِ همسایه آمده است "
+                             "(راویِ دیگر تعیین نشده یا کنارِ هیچ‌کدام نیست؛ بر جاهای باز حدودِ نیمی درست)")
+
+
+def _alike_links(rows, wk: dict) -> int:
+    """A full name several persons of the databases are like (``widefit.like_fits``; ``e["alike"]``, or a usage table's suggestion of it):
+    the one of them who is the teacher of the settled narrator before the place and the student of the settled narrator after it, by the
+    databases' teacher / student pairs (``neighbours.around``) and v02's own settled pairs (``corpus_ctx.pair``), the others next to
+    neither or five times less: rule ``alike_both``, the middle level. Next to both, another man next to one: ``alike_both_top``; one
+    neighbour, ten times the next man: ``alike_one_side`` (suggestions). The Imams are left out: a hadith of the Imam's son and his
+    companion is not his."""
+    people = widefit.index()[0]
+
+    def tab(x):
+        i = _vouch(x)
+        return (people.get(i) or {}).get("tab") or 0
+
+    def near(c: str, stu: Optional[str], tea: Optional[str]) -> Tuple[int, int]:
+        s = (neighbours.around(stu)[0].get(c, 0) + corpus_ctx.pair(stu, c)) if stu else 0
+        t = (neighbours.around(tea)[1].get(c, 0) + corpus_ctx.pair(c, tea)) if tea else 0
+        return s, t
+    n = 0
+    for ch, _, places, ks in rows:
+        for j, (e, k) in enumerate(zip(places, ks)):
+            sg = e.get("sugg")
+            if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] != "name" or len(k.split()) < 3 \
+                    or not (e.get("alike") or (sg and sg["rule"].startswith(("corpus_", "book_")))):
+                continue
+            pb, nb = _beside1(places, j, -1), _beside1(places, j, +1)
+            stu, tea = _vouch(pb), _vouch(nb)
+            if not (stu or tea):
+                continue
+            parts = clean_parts(e.get("raw") or e["name"])
+            groups = widefit.like_fits(parts[0] if parts else e["name"], tab(nb), tab(pb))
+            if len(groups) < 2:
+                continue
+            sc, imam = [], False
+            for g in groups:
+                if any(p["id"] in _INFALLIBLE_PIDS for p in g):   # (the KG's record of an Imam goes with Noor's)
+                    imam = imam or any(any(near(p["id"], stu, tea)) for p in g)
+                    continue
+                ids = [p["id"] for p in g if (k, p["id"]) not in wk["rejected"] and (not e.get("amb") or p["id"] in e["amb"])]
+                if not ids:
+                    continue
+                st = [(near(i, stu, tea), i) for i in ids]
+                s, t = max(x[0][0] for x in st), max(x[0][1] for x in st)
+                best = max(st, key=lambda x: (x[0][0] + x[0][1], x[1]))[1]
+                sc.append((s, t, best))
+            act = sorted((x for x in sc if x[0] or x[1]), key=lambda x: (-(x[0] + x[1]), x[2]))
+            if not act or imam:
+                continue                                          # an Imam next to a neighbour: the place is left to the reader
+            a, b = act[0][0] + act[0][1], (act[1][0] + act[1][1] if len(act) > 1 else 0)
+            both = [x for x in act if x[0] and x[1]]
+            pick = act[0][2]
+            if sg and sg["id"] != pick:
+                continue                                          # a usage table reads it as another man
+            if len(both) == 1 and both[0] is act[0] and (len(act) == 1 or a >= ALIKE_RATIO * max(b, 0.5)):
+                e["auto"] = dict(id=pick, rule="alike_both", n=a, tot=a + b, src="alike_both", prec=ALIKE_PREC)
+                e.pop("sugg", None)
+                n += 1
+            elif sg:
+                continue
+            elif len(both) == 1 and both[0] is act[0]:
+                e["sugg"] = dict(id=pick, rule="alike_both_top", n=a, tot=a + b, src="alike", prec=ALIKE_TOP_PREC)
+            elif a >= 10 and a >= 10 * max(b, 0.5):
+                e["sugg"] = dict(id=pick, rule="alike_one_side", n=a, tot=a + b, src="alike", prec=ALIKE_ONE_PREC)
+    return n
+
+
+try:
+    # written name -> {"student|<settled neighbour before it>" / "teacher|<after it>": [database person, [source:entry, …]]}
+    SOURCE_LINKS: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "source_links.json"), encoding="utf-8"))["links"]
+except (FileNotFoundError, KeyError, ValueError):
+    SOURCE_LINKS = {}
+SOURCE_PREC = 0.75           # read: 16 of 21 sampled places right before the era check (the two wrong ones it now drops), 3 unclear
+SUGG_FA["source_entry"] = ("«{name}» در کتاب‌های رجال و تراجم بیرون از دو پایگاه (تاریخ بغداد، سیر اعلام النبلاء، تاریخ الاسلام، طبقات الزیدیه، "
+                           "معجم رجال الاعتبار، Itqan) شرحِ حالی دارد که راویِ همسایه را استاد یا شاگردِ او می‌شمارد، و آن شرحِ حال با نسبِ همین شخص "
+                           "در پایگاه یکی است (data/source_links.json؛ سال وفات و طبقه‌ی دو راوی با هم سازگار است)")
+
+
+def _source_links(rows) -> int:
+    """A name the databases leave open that a biographical dictionary outside them (``data/source_links.json``) gives as the teacher or
+    the student of the settled narrator beside it: the suggestion ``source_entry``. Only where nothing decided or suggested a person."""
+    n = 0
+    for ch, _, places, ks in rows:
+        for j, (e, k) in enumerate(zip(places, ks)):
+            got = SOURCE_LINKS.get(k)
+            if not got or e.get("exact") or e.get("auto") or e.get("sugg") or e.get("frag") or e["kind"] != "name":
+                continue
+            stu, tea = _vouch(_beside1(places, j, -1)), _vouch(_beside1(places, j, +1))
+            hit = got.get(f"student|{stu}") if stu else None
+            hit = hit or (got.get(f"teacher|{tea}") if tea else None)
+            if hit and (not e.get("amb") or hit[0] in e["amb"]):
+                e["sugg"] = dict(id=hit[0], rule="source_entry", src="source", prec=SOURCE_PREC, refs=hit[1])
+                n += 1
     return n
 
 

@@ -42,6 +42,11 @@ LEAD_LAM = {norm(x) for x in _DATA.get("lead_lam", [])}                # «قل�
 CUT_AFTER = {norm(x) for x in _DATA.get("cut_after", [])}              # «… انه», «… ببغداد»: the name ends before them
 CUT_WIDE = CUT_AFTER | {norm(x) for x in _DATA.get("cut_after_wide", [])}     # … and «… قدم علينا», «… يسأل»: may leave the head of a sentence
 LEAD_WIDE = {norm(x) for x in _DATA.get("lead_words_wide", [])}         # «أنبأناه أبو بكر …», «لنا إبراهيم بن …»
+LEAD_TITLES_WIDE = {norm(x) for x in _DATA.get("lead_titles_wide", [])}  # «المناقب حفص بن غياث», «كا علي بن إبراهيم»: the book before the name
+LEAD_TITLES_NOT_BEFORE = {norm(x) for x in _DATA.get("lead_titles_not_before", [])}      # «كنز العمال»: a title, not «كنز» + a name
+LEAD_PHRASES_WIDE = sorted((tuple(norm(x).split()) for x in _DATA.get("lead_phrases_wide", [])), key=len, reverse=True)
+REPAIR_WIDE = {norm(k): norm(v).split() for k, v in _DATA.get("first_repair_wide", {}).items()}         # «بو بكر» -> «ابو بكر»
+REPAIR_IBN_WIDE = {norm(k): norm(v).split() for k, v in _DATA.get("first_repair_ibn_wide", {}).items()}  # «الرحمن بن …» -> «عبد الرحمن بن …»
 EXPLAIN_KIN = {norm(x) for x in "عم اخو اخي اخ مولى مولي جد صاحب والد خال ختن زوج امرأة امراة ابو ام ابن بن من".split()}    # «أبو سهيل هو عم مالك بن أنس»: who he is to another man
 EXPLAIN = {norm(x) for x in "هو وهو يعني يعنون يعنيان اظنه احسبه اراه".split()}      # «حماد هو ابن زيد», «يحيى يعني القطان»: who is meant, said in passing
 JUNK_ALONE = {norm(x) for x in _DATA.get("junk_alone", [])}            # not a name when it is all there is («الله», «الفقیه والتهذیب»)
@@ -238,6 +243,19 @@ def strip_nonname(name: str, wide: bool = True) -> dict:
         lam = toks[0] in LEAD_LAM
         stripped.append(toks.pop(0))
         reasons.append("connective")
+    while wide and len(toks) > 1:                                      # the book, the siglum or the verb of meeting before the name
+        ph = next((p for p in LEAD_PHRASES_WIDE if len(toks) > len(p) and tuple(toks[:len(p)]) == p), None)
+        cut = len(ph) if ph else 1 if (toks[0] in LEAD_TITLES_WIDE and toks[1] not in LEAD_TITLES_NOT_BEFORE) or toks[0] in LEAD_WIDE else 0
+        if not cut:
+            break
+        stripped += toks[:cut]
+        reasons.append("connective")
+        toks = toks[cut:]
+    if wide and toks:                                                  # a first word a cut or a print broke
+        if toks[0] in REPAIR_WIDE and len(toks) > 1:
+            toks = REPAIR_WIDE[toks[0]] + toks[1:]
+        elif toks[0] in REPAIR_IBN_WIDE and len(toks) > 2 and toks[1] == "بن":
+            toks = REPAIR_IBN_WIDE[toks[0]] + toks[1:]
     if toks and toks[0] == norm("عنه") and len(toks) > 2:
         stripped.append(toks.pop(0))                                   # «عنه سفیان الثوری»: from him, then the name
         reasons.append("connective")

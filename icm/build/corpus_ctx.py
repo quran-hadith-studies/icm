@@ -18,8 +18,12 @@ a book (or author) context is kept at 2 places and 90% (name alone: 3 and 95%), 
 leaving the place itself out. The book's own usage is read first and the corpus-wide one after it. Corpus-wide there are also the name alone and the name
 with the neighbours' written names (``name``, ``wpn``, ``wp``, ``wn``: a neighbour that is itself open still tells), measured leaving the book out.
 
+It also keeps, for ``identity._alike_links``, how often two settled narrators stand side by side (``pair``: the student, the teacher after
+him, in how many hadiths), the places of that rule itself left out.
+
     available() / key() / meta()
     lookup(k, p, n, book=None, author=None) -> {id, rule, n, tot, prec} | None      (p, n: settled person ids or None; "^" / "$" at the ends of a chain)
+    pair(student, teacher) -> hadiths
 """
 from __future__ import annotations
 
@@ -134,6 +138,36 @@ def lookup(k: str, p, n, book=None, author=None, pk=None, nk=None) -> Optional[d
             if got:
                 return got
     return None
+
+
+PAIR_SKIP = ("alike_both",)                # the rule that reads these pairs: its own places would vouch for themselves at the next build
+
+
+def pair(student: Optional[str], teacher: Optional[str]) -> int:
+    """Hadiths of v02 in which the settled ``teacher`` stands right after the settled ``student`` (0 when either is missing)."""
+    c = _conn()
+    if c is None or not student or not teacher:
+        return 0
+    try:
+        r = c.execute("select n from pair where a=? and b=?", (student, teacher)).fetchone()
+    except sqlite3.Error:
+        return 0                                    # a file built before the pairs were counted
+    return r[0] if r else 0
+
+
+def _pairs(db: sqlite3.Connection, log) -> list:
+    """[(student, teacher, hadiths)]: two settled narrators side by side in a chain of v02 (the frags between them skipped)."""
+    cnt: Dict[tuple, set] = collections.defaultdict(set)
+    last = (None, None, None)
+    rule = "rule" if "rule" in {r[1] for r in db.execute("pragma table_info(chain_narrator)")} else "null"
+    for h, aid, pid, tier, rule in db.execute(f"select hrow, aid, pid, tier, {rule} from chain_narrator where role='narrator' and tier!='frag' "
+                                              "order by hrow, aid, seq"):
+        cur = pid if tier in ("exact", "auto") and pid and rule not in PAIR_SKIP else None
+        if last[2] and cur and (h, aid) == last[:2] and cur != last[2]:
+            cnt[(last[2], cur)].add(h)
+        last = (h, aid, cur)
+    log(f"{len(cnt)} teacher / student pairs")
+    return [(a, b, len(hs)) for (a, b), hs in cnt.items()]
 
 
 def _chains(db: sqlite3.Connection):
@@ -359,7 +393,9 @@ def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> di
         os.remove(tmp)
     out = sqlite3.connect(tmp)
     out.executescript("create table ctx(h integer primary key, tier text, pid text, sup integer, tot integer) without rowid;"
+                      "create table pair(a text, b text, n integer, primary key (a, b)) without rowid;"
                       "create table meta(k text primary key, v text);")
+    out.executemany("insert into pair values (?,?,?)", _pairs(db, log))
     rows = []
     for cx in cnt:
         got = predict(cx)
