@@ -1364,9 +1364,9 @@ try:
     SOURCE_LINKS: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "source_links.json"), encoding="utf-8"))["links"]
 except (FileNotFoundError, KeyError, ValueError):
     SOURCE_LINKS = {}
-SOURCE_PREC = 0.75           # read: 16 of 21 sampled places right before the era check (the two wrong ones it now drops), 3 unclear
-SUGG_FA["source_entry"] = ("«{name}» در کتاب‌های رجال و تراجم بیرون از دو پایگاه (تاریخ بغداد، سیر اعلام النبلاء، تاریخ الاسلام، طبقات الزیدیه، "
-                           "معجم رجال الاعتبار، Itqan) شرحِ حالی دارد که راویِ همسایه را استاد یا شاگردِ او می‌شمارد، و آن شرحِ حال با نسبِ همین شخص "
+SOURCE_PREC = 0.7            # read: 16 of 21 places of the first batch, 19 of 29 of the second (two of its wrong ones the era check on both sides now drops)
+SUGG_FA["source_entry"] = ("«{name}» در کتاب‌های رجال و تراجم بیرون از دو پایگاه (تاریخ بغداد، تاریخ دمشق، تهذیب الکمال، سیر اعلام النبلاء، تاریخ الاسلام، "
+                           "معجم رجال الحدیث، مستدرکات علم رجال الحدیث، طبقات الزیدیه، Itqan و …) شرحِ حالی دارد که راویِ همسایه را استاد یا شاگردِ او می‌شمارد، و آن شرحِ حال با نسبِ همین شخص "
                            "در پایگاه یکی است (data/source_links.json؛ سال وفات و طبقه‌ی دو راوی با هم سازگار است)")
 
 

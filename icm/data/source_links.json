@@ -1,5 +1,5 @@
 {
-"note": "Undecided full names of v02 (identify 42) found in outside sources: written key -> {'student|<settled neighbour before>' or 'teacher|<after>': [database person, [source:entry]]}. Sources: Itqan (github.com/R3GENESI5/Itqan, its own ids), OpenITI Tarikh Baghdad, Siyar, Tarikh al-Islam, Tabaqat al-Zaydiyya (two), Mu'jam rijal al-I'tibar, Mawsu'at rijal al-Zaydiyya, A'lam al-mu'allifin al-Zaydiyya (entry = the n-th person entry of the file). Kept when every entry that agrees with the name and names the neighbour is one database person by his line of fathers (3-4 words), and death years / KG layers allow the pair. Only ids, no text of the sources.",
+"note": "Undecided full names of v02 found in outside sources: written key -> {'student|<settled neighbour before>' or 'teacher|<after>': [database person, [source:entry]]}. First batch (identify 43): Itqan (github.com/R3GENESI5/Itqan, its own ids), OpenITI Tarikh Baghdad, Siyar, Tarikh al-Islam, Tabaqat al-Zaydiyya (two), Mu'jam rijal al-I'tibar, Mawsu'at rijal al-Zaydiyya, A'lam al-mu'allifin al-Zaydiyya. Second batch (identify 44, OpenITI; entry = the n-th person entry of the work as cut, from 0): Mu'jam rijal al-hadith (khui) and al-Mufid min it (mufid), Mustadrakat 'ilm rijal al-hadith (mustadrakat), Jami' al-ruwat, Naqd al-rijal, Tabaqat a'lam al-Shi'a, Tahdhib al-Kamal, al-Jarh wa-l-ta'dil, Ibn Hibban's and Ibn Qutlubugha's Thiqat, al-Tarikh al-kabir, Lisan al-Mizan, Ta'jil al-manfa'a, al-Ikmal (Husayni), Ibn Sa'd, al-Kamil, al-Muttafiq wa-l-muftariq, Muwaddih awham, the Kuna of al-Dulabi and al-Hakim, the teachers of al-Tabarani / al-Hakim / al-Daraqutni / al-Tabari / al-Isma'ili / Ibn 'Asakir / al-Sam'ani, Tarikh Isbahan, Tabaqat al-muhaddithin bi-Isbahan, Tarikh Jurjan, al-Siyaq and Talkhis Tarikh Naysabur, Tarikh Dimashq, Dhayl Tarikh Baghdad (two), al-Tadwin. Kept when every entry that agrees with the name (the name's own nisbas stand in the entry) and names the neighbour is one database person by his line of fathers (3-4 words), and death years / KG layers allow him beside both neighbours. Only ids, no text of the sources.",
 "links": {
 "ابراهيم بن يحيي رجل من اهل عدن": {
 "teacher|kg:1357": [
@@ -88,6 +88,12 @@
 [
 "itqan:5800",
 "tarikh_islam:17676"
+]
+],
+"teacher|wiki:7d05c255e3d3": [
+"kg:29515",
+[
+"lisan:7320"
 ]
 ]
 },
@@ -258,6 +264,12 @@
 [
 "itqan:748"
 ]
+],
+"student|noor:1114": [
+"kg:48725",
+[
+"tarikh_isbahan:987"
+]
 ]
 },
 "عبد الله بن عون": {
@@ -400,6 +412,18 @@
 "kg:6819",
 [
 "itqan:2725"
+]
+],
+"teacher|noor:2107": [
+"kg:28720",
+[
+"tahdhib_kamal:5659"
+]
+],
+"teacher|kg:1566": [
+"kg:28723",
+[
+"tahdhib_kamal:5660"
 ]
 ]
 },
@@ -565,6 +589,18 @@
 [
 "itqan:695"
 ]
+],
+"teacher|kg:1050": [
+"kg:929",
+[
+"itqan:3888"
+]
+],
+"teacher|kg:8592": [
+"kg:12119",
+[
+"itqan:628"
+]
 ]
 },
 "احمد بن سعيد": {
@@ -596,6 +632,12 @@
 "kg:444",
 [
 "itqan:1124"
+]
+],
+"student|noor:46951": [
+"kg:34884",
+[
+"tarikh_baghdad:2166"
 ]
 ]
 },
@@ -637,6 +679,12 @@
 },
 "عثمان بن عبد الرحمن": {
 "student|kg:5282": [
+"kg:5531",
+[
+"itqan:91"
+]
+],
+"student|kg:7277": [
 "kg:5531",
 [
 "itqan:91"
@@ -813,6 +861,12 @@
 [
 "itqan:300"
 ]
+],
+"student|noor:6489": [
+"kg:28677",
+[
+"tadwin:140"
+]
 ]
 },
 "عبد الله بن مسلم": {
@@ -872,6 +926,18 @@
 "kg:10306",
 [
 "itqan:71"
+]
+],
+"teacher|kg:6925": [
+"kg:10176",
+[
+"tahdhib_kamal:97"
+]
+],
+"teacher|noor:48410": [
+"kg:59608",
+[
+"tarikh_jurjan:23"
 ]
 ]
 },
@@ -1128,6 +1194,18 @@
 [
 "tarikh_baghdad:2401"
 ]
+],
+"student|noor:3947": [
+"kg:10053",
+[
+"tarikh_dimashq:113"
+]
+],
+"student|noor:3813": [
+"kg:10054",
+[
+"tabaqat_aclam:223"
+]
 ]
 },
 "ابو بكر محمد بن الحسين السبعي": {
@@ -1210,6 +1288,12 @@
 ]
 ],
 "teacher|kg:4348": [
+"kg:8271",
+[
+"itqan:198"
+]
+],
+"student|kg:7277": [
 "kg:8271",
 [
 "itqan:198"
@@ -1383,10 +1467,28 @@
 [
 "itqan:446"
 ]
+],
+"teacher|noor:630": [
+"kg:7005",
+[
+"itqan:446"
+]
 ]
 },
 "عمرو بن محمد": {
 "teacher|noor:4511": [
+"kg:6195",
+[
+"itqan:1246"
+]
+],
+"student|wiki:16f26b14fd2d": [
+"kg:25807",
+[
+"tarikh_dimashq:5481"
+]
+],
+"teacher|kg:4667": [
 "kg:6195",
 [
 "itqan:1246"
@@ -1434,6 +1536,12 @@
 "kg:7112",
 [
 "itqan:15599"
+]
+],
+"teacher|kg:14355": [
+"kg:65328",
+[
+"tarikh_isbahan:1639"
 ]
 ]
 },
@@ -1535,6 +1643,13 @@
 "kg:9594",
 [
 "itqan:4573"
+]
+],
+"teacher|kg:3607": [
+"kg:417",
+[
+"itqan:7158",
+"tahdhib_kamal:24"
 ]
 ]
 },
@@ -1659,6 +1774,25 @@
 "kg:24751",
 [
 "itqan:13679"
+]
+],
+"student|noor:5507": [
+"kg:24739",
+[
+"tarikh_dimashq:5127"
+]
+],
+"teacher|noor:2133": [
+"kg:62352",
+[
+"jamic_ruwat:3453",
+"khui:8604"
+]
+],
+"teacher|noor:5008": [
+"noor:4206",
+[
+"mustadrakat:11116"
 ]
 ]
 },
@@ -1840,6 +1974,25 @@
 [
 "siyar:10305"
 ]
+],
+"student|noor:1645": [
+"noor:2143",
+[
+"tabaqat_aclam:403"
+]
+],
+"teacher|noor:3987": [
+"noor:2114",
+[
+"khui:2237",
+"mustadrakat:3373"
+]
+],
+"teacher|noor:35495": [
+"noor:6990",
+[
+"khui:2260"
+]
 ]
 },
 "عبد الله بن ايوب المخزومي": {
@@ -1978,6 +2131,12 @@
 [
 "itqan:1950"
 ]
+],
+"student|kg:4900": [
+"kg:4971",
+[
+"itqan:790"
+]
 ]
 },
 "ابو بكر محمد بن يحيي الجلودي لامير المومنين علي ابن ابو طالب": {
@@ -2038,6 +2197,18 @@
 [
 "itqan:1968"
 ]
+],
+"teacher|noor:3921": [
+"kg:24242",
+[
+"mustadrakat:10586"
+]
+],
+"student|noor:3915": [
+"kg:54606",
+[
+"mufid:7879"
+]
 ]
 },
 "محمد بن اسماعيل السكري الكوفي": {
@@ -2075,6 +2246,12 @@
 "kg:13671",
 [
 "tarikh_islam:24495"
+]
+],
+"student|noor:25596": [
+"noor:2061",
+[
+"tabaqat_aclam:377"
 ]
 ]
 },
@@ -2145,6 +2322,30 @@
 "kg:30114",
 [
 "itqan:5774"
+]
+],
+"teacher|noor:5116": [
+"noor:5534",
+[
+"khui:11721"
+]
+],
+"student|noor:35340": [
+"kg:41550",
+[
+"itqan:4445"
+]
+],
+"student|noor:5629": [
+"kg:59319",
+[
+"tabaqat_aclam:2431"
+]
+],
+"student|noor:9174": [
+"kg:7189",
+[
+"tahdhib_kamal:6075"
 ]
 ]
 },
@@ -2362,6 +2563,24 @@
 "kg:7263",
 [
 "itqan:5203"
+]
+],
+"student|kg:27977": [
+"kg:7263",
+[
+"tahdhib_kamal:6193"
+]
+],
+"student|kg:12505": [
+"kg:30639",
+[
+"itqan:17380"
+]
+],
+"teacher|kg:5223": [
+"kg:30639",
+[
+"itqan:17380"
 ]
 ]
 },
@@ -2886,6 +3105,25 @@
 [
 "itqan:2766"
 ]
+],
+"teacher|noor:32": [
+"kg:36164",
+[
+"khui:2988",
+"mufid:2902"
+]
+],
+"student|noor:1132": [
+"noor:1160",
+[
+"mustadrakat:4429"
+]
+],
+"student|noor:758": [
+"noor:1160",
+[
+"mustadrakat:4429"
+]
 ]
 },
 "همام بن يحيي صاحب البصري": {
@@ -2957,6 +3195,12 @@
 "kg:9927",
 [
 "itqan:1613"
+]
+],
+"teacher|kg:1725": [
+"kg:9930",
+[
+"kamil:80"
 ]
 ]
 },
@@ -3182,6 +3426,12 @@
 [
 "itqan:196"
 ]
+],
+"student|kg:22989": [
+"kg:10089",
+[
+"itqan:196"
+]
 ]
 },
 "ابو علي احمد بن عبد الرحمن بن عثمان التيمي": {
@@ -3277,6 +3527,12 @@
 "kg:1667",
 [
 "itqan:4068"
+]
+],
+"student|noor:792": [
+"kg:31994",
+[
+"tarikh_dimashq:7694"
 ]
 ]
 },
@@ -3673,6 +3929,12 @@
 [
 "itqan:360"
 ]
+],
+"teacher|noor:5596": [
+"kg:998",
+[
+"tahdhib_kamal:413"
+]
 ]
 },
 "محمد بن اسكاب": {
@@ -3943,6 +4205,20 @@
 "itqan:14299",
 "tarikh_baghdad:1810"
 ]
+],
+"student|kg:15253": [
+"kg:7336",
+[
+"itqan:676",
+"tahdhib_kamal:6302",
+"tarikh_baghdad:1804"
+]
+],
+"student|kg:46862": [
+"kg:31036",
+[
+"tarikh_dimashq:7210"
+]
 ]
 },
 "الحسن بن اسماعيل": {
@@ -4065,6 +4341,12 @@
 "kg:7290",
 [
 "itqan:4715"
+]
+],
+"teacher|kg:4424": [
+"kg:7289",
+[
+"itqan:4561"
 ]
 ]
 },
@@ -4401,6 +4683,30 @@
 [
 "tarikh_baghdad:614"
 ]
+],
+"student|noor:25744": [
+"kg:27580",
+[
+"khui:10847"
+]
+],
+"student|noor:1058": [
+"kg:27644",
+[
+"tarikh_dimashq:6330"
+]
+],
+"teacher|noor:1171": [
+"kg:43786",
+[
+"shuyukh_tabarani:855"
+]
+],
+"student|noor:45865": [
+"kg:6835",
+[
+"tahdhib_kamal:5748"
+]
 ]
 },
 "القاسم بن زكرياء": {
@@ -4451,6 +4757,18 @@
 [
 "itqan:2162"
 ]
+],
+"teacher|noor:3425": [
+"kg:4688",
+[
+"itqan:417"
+]
+],
+"student|kg:5770": [
+"kg:4688",
+[
+"itqan:417"
+]
 ]
 },
 "علي بن الحسن السواق وعدهن": {
@@ -4486,6 +4804,12 @@
 "kg:52166",
 [
 "itqan:2586"
+]
+],
+"teacher|noor:6126": [
+"kg:62173",
+[
+"mustadrakat:4017"
 ]
 ]
 },
@@ -4567,6 +4891,12 @@
 [
 "itqan:3330"
 ]
+],
+"teacher|kg:3579": [
+"kg:28612",
+[
+"itqan:2460"
+]
 ]
 },
 "ابراهيم بن محمد الحمصي نبا عبد الوهاب بن محمد": {
@@ -4644,6 +4974,12 @@
 [
 "tarikh_baghdad:3317"
 ]
+],
+"student|noor:5120": [
+"kg:52590",
+[
+"mustadrakat:2266"
+]
 ]
 },
 "احمد بن موسي": {
@@ -4719,6 +5055,12 @@
 "kg:28420",
 [
 "itqan:7433"
+]
+],
+"student|noor:35347": [
+"kg:67517",
+[
+"mustadrakat:13175"
 ]
 ]
 },
@@ -4915,6 +5257,12 @@
 "kg:31180",
 [
 "itqan:8646"
+]
+],
+"student|noor:28058": [
+"kg:31173",
+[
+"tadwin:3064"
 ]
 ]
 },
@@ -5577,6 +5925,12 @@
 [
 "itqan:15286"
 ]
+],
+"student|noor:5078": [
+"kg:52316",
+[
+"mustadrakat:5186"
+]
 ]
 },
 "محمد بن الفضل النحوي": {
@@ -5634,6 +5988,12 @@
 [
 "itqan:157"
 ]
+],
+"teacher|kg:27881": [
+"noor:5554",
+[
+"tabaqat_aclam:1310"
+]
 ]
 },
 "احمد بن زياد": {
@@ -5675,6 +6035,12 @@
 "kg:25139",
 [
 "itqan:9778"
+]
+],
+"teacher|kg:6144": [
+"kg:1086",
+[
+"itqan:3932"
 ]
 ]
 },
@@ -6055,6 +6421,18 @@
 [
 "itqan:7590"
 ]
+],
+"student|kg:11691": [
+"kg:30015",
+[
+"tahdhib_kamal:6069"
+]
+],
+"teacher|noor:2452": [
+"kg:30015",
+[
+"tahdhib_kamal:6069"
+]
 ]
 },
 "عبيد الله بن عبد الله": {
@@ -6135,6 +6513,18 @@
 "kg:34191",
 [
 "itqan:474"
+]
+],
+"student|noor:9074": [
+"kg:34190",
+[
+"shuyukh_tabarani:1141"
+]
+],
+"teacher|noor:6225": [
+"kg:34190",
+[
+"shuyukh_tabarani:1141"
 ]
 ]
 },
@@ -6440,6 +6830,12 @@
 [
 "itqan:9014"
 ]
+],
+"teacher|noor:46929": [
+"kg:1295",
+[
+"itqan:3291"
+]
 ]
 },
 "عبد الله بن سعيد ابو صفوان": {
@@ -6516,6 +6912,12 @@
 [
 "itqan:705"
 ]
+],
+"student|kg:982": [
+"noor:33672",
+[
+"itqan:256"
+]
 ]
 },
 "محمد بن عبد الحميد الكناني": {
@@ -6585,6 +6987,12 @@
 "kg:3124",
 [
 "itqan:679"
+]
+],
+"teacher|kg:900": [
+"kg:3124",
+[
+"tahdhib_kamal:2091"
 ]
 ]
 },
@@ -6757,6 +7165,12 @@
 [
 "itqan:2671"
 ]
+],
+"student|noor:4169": [
+"noor:2555",
+[
+"khui:4825"
+]
 ]
 },
 "محمد بن الحسن الفرغاني": {
@@ -6795,6 +7209,19 @@
 [
 "tarikh_baghdad:2941"
 ]
+],
+"teacher|kg:488": [
+"kg:496",
+[
+"itqan:10065",
+"tahdhib_kamal:116"
+]
+],
+"teacher|kg:30621": [
+"kg:496",
+[
+"tarikh_dimashq:359"
+]
 ]
 },
 "احمد بن عبد الله الاقطع البغدادي": {
@@ -6815,6 +7242,12 @@
 },
 "عبد الله بن واقد": {
 "teacher|kg:6458": [
+"kg:5143",
+[
+"itqan:7544"
+]
+],
+"student|kg:7250": [
 "kg:5143",
 [
 "itqan:7544"
@@ -7008,6 +7441,18 @@
 [
 "tarikh_baghdad:5535"
 ]
+],
+"student|noor:2378": [
+"kg:42963",
+[
+"tahdhib_kamal:4279"
+]
+],
+"student|noor:8607": [
+"kg:43804",
+[
+"tarikh_dimashq:4573"
+]
 ]
 },
 "سعيد بن عبد الرحمن": {
@@ -7021,6 +7466,12 @@
 "kg:3358",
 [
 "itqan:4139"
+]
+],
+"teacher|kg:5974": [
+"kg:18023",
+[
+"itqan:4705"
 ]
 ]
 },
@@ -7214,6 +7665,27 @@
 [
 "siyar:9889",
 "tarikh_islam:22549"
+]
+],
+"student|kg:22058": [
+"kg:29413",
+[
+"siyar:9889",
+"tarikh_isbahan:1319",
+"tarikh_islam:22549"
+]
+],
+"teacher|kg:1339": [
+"kg:29413",
+[
+"siyar:9889",
+"tarikh_islam:22549"
+]
+],
+"student|kg:30970": [
+"kg:29413",
+[
+"tabaqat_isbahan:166"
 ]
 ]
 },
@@ -7763,6 +8235,12 @@
 [
 "itqan:6274"
 ]
+],
+"student|kg:10305": [
+"kg:11508",
+[
+"tarikh_dimashq:481"
+]
 ]
 },
 "ابو رجاء عبد الله بن واقد الخراساني": {
@@ -7981,6 +8459,18 @@
 [
 "itqan:5642"
 ]
+],
+"teacher|wiki:9f14eeb4ac3c": [
+"kg:7169",
+[
+"tahdhib_kamal:6058"
+]
+],
+"student|kg:15008": [
+"noor:5473",
+[
+"tahdhib_kamal:6059"
+]
 ]
 },
 "يحيي بن حسان": {
@@ -8081,6 +8571,12 @@
 "kg:43867",
 [
 "itqan:1686"
+]
+],
+"teacher|kg:23287": [
+"kg:43867",
+[
+"shuyukh_tabarani:247"
 ]
 ]
 },
@@ -8681,6 +9177,12 @@
 [
 "itqan:841"
 ]
+],
+"teacher|kg:5822": [
+"kg:30900",
+[
+"itqan:841"
+]
 ]
 },
 "عماره بن غريه": {
@@ -8752,6 +9254,12 @@
 "kg:11331",
 [
 "itqan:2738"
+]
+],
+"teacher|kg:488": [
+"kg:11317",
+[
+"itqan:119815"
 ]
 ]
 },
@@ -9004,6 +9512,12 @@
 "kg:40841",
 [
 "itqan:1150"
+]
+],
+"student|kg:6852": [
+"kg:40439",
+[
+"itqan:6241"
 ]
 ]
 },
@@ -9312,6 +9826,12 @@
 [
 "itqan:10935"
 ]
+],
+"teacher|kg:5913": [
+"kg:4459",
+[
+"itqan:1977"
+]
 ]
 },
 "محمد بن عبد الله مولي المغيره بن شعبه": {
@@ -9388,6 +9908,12 @@
 [
 "itqan:963"
 ]
+],
+"student|kg:3567": [
+"kg:6847",
+[
+"itqan:963"
+]
 ]
 },
 "احمد بن يحيي": {
@@ -9401,6 +9927,18 @@
 "kg:41542",
 [
 "itqan:1453"
+]
+],
+"teacher|wiki:c2eb16e69990": [
+"kg:41542",
+[
+"zaydi_mucjam_rijal_ictibar:49572"
+]
+],
+"student|noor:169": [
+"kg:10733",
+[
+"tarikh_baghdad:2997"
 ]
 ]
 },
@@ -9563,6 +10101,12 @@
 "noor:3783",
 [
 "itqan:431"
+]
+],
+"teacher|noor:5388": [
+"kg:80859",
+[
+"mustadrakat:9454"
 ]
 ]
 },
@@ -10043,6 +10587,12 @@
 [
 "itqan:387"
 ]
+],
+"student|noor:9089": [
+"kg:5986",
+[
+"itqan:10159"
+]
 ]
 },
 "خالد بن محمد من ال الزبير": {
@@ -10275,6 +10825,12 @@
 [
 "itqan:5394"
 ]
+],
+"student|kg:18570": [
+"kg:28892",
+[
+"tarikh_baghdad:516"
+]
 ]
 },
 "عبيد الله بن المنذر بن الزبير بن العوام اخو محمد بن المنذر من اهل المدينه": {
@@ -10304,6 +10860,12 @@
 },
 "يزيد بن زياد": {
 "teacher|kg:5233": [
+"noor:48444",
+[
+"itqan:27"
+]
+],
+"student|kg:8160": [
 "noor:48444",
 [
 "itqan:27"
@@ -10578,6 +11140,12 @@
 [
 "itqan:1149",
 "tarikh_islam:23413"
+]
+],
+"student|kg:6838": [
+"kg:1347",
+[
+"itqan:372"
 ]
 ]
 },
@@ -11439,6 +12007,12 @@
 [
 "itqan:3134"
 ]
+],
+"student|noor:47054": [
+"kg:4918",
+[
+"tahdhib_kamal:3360"
+]
 ]
 },
 "ابو محمد حبان بن موسي": {
@@ -11454,6 +12028,13 @@
 "kg:15273",
 [
 "itqan:1810"
+]
+],
+"student|noor:25596": [
+"kg:15273",
+[
+"kamil:569",
+"lisan:2576"
 ]
 ]
 },
@@ -11736,6 +12317,18 @@
 [
 "itqan:18020"
 ]
+],
+"student|kg:27882": [
+"kg:11627",
+[
+"tarikh_dimashq:524"
+]
+],
+"teacher|kg:15123": [
+"kg:11627",
+[
+"tarikh_dimashq:524"
+]
 ]
 },
 "ابو عبد الرحمن محمد بن الحسين السلمي ابنا محمد بن ابراهيم بن عبده": {
@@ -11817,6 +12410,1290 @@
 "kg:22989",
 [
 "siyar:11159"
+]
+]
+},
+"محمد بن عبد الله الهاشمي": {
+"teacher|noor:272": [
+"kg:60837",
+[
+"tarikh_baghdad:1025"
+]
+]
+},
+"محمد بن ادريس المكي": {
+"teacher|kg:3579": [
+"kg:28625",
+[
+"itqan:4897"
+]
+]
+},
+"سعيد بن عمرو الحمصي": {
+"teacher|kg:1919": [
+"kg:18104",
+[
+"itqan:7288"
+]
+]
+},
+"ابو حفص عامر بن سعيد": {
+"student|kg:5401": [
+"kg:20104",
+[
+"itqan:11422"
+]
+]
+},
+"عبد الرحمن بن اسحاق": {
+"student|kg:1595": [
+"kg:4294",
+[
+"tahdhib_kamal:3752"
+]
+],
+"teacher|kg:4108": [
+"kg:4295",
+[
+"itqan:4364"
+]
+]
+},
+"ربيعه بن الحارث": {
+"teacher|kg:4180": [
+"kg:2886",
+[
+"itqan:11855"
+]
+]
+},
+"ابو احمد محمد بن ابراهيم": {
+"student|noor:5571": [
+"noor:4899",
+[
+"mustadrakat:12892"
+]
+]
+},
+"ابو بكر محمد بن القاسم بن المظفر القاضي": {
+"teacher|kg:46171": [
+"kg:27878",
+[
+"tarikh_dimashq:7012"
+]
+]
+},
+"محمد بن عبد الله البزاز": {
+"teacher|noor:605": [
+"kg:29718",
+[
+"itqan:332"
+]
+]
+},
+"محمد بن جعفر ابن ابراهيم الهمداني": {
+"student|noor:5321": [
+"kg:28858",
+[
+"khui:10700"
+]
+]
+},
+"احمد بن مدرك": {
+"student|kg:17277": [
+"kg:10579",
+[
+"tarikh_dimashq:338"
+]
+]
+},
+"ابراهيم بن عبد الرحمن": {
+"teacher|kg:53215": [
+"kg:840",
+[
+"tahdhib_kamal:203"
+]
+]
+},
+"عبد الله بن سهل": {
+"student|noor:48254": [
+"kg:53503",
+[
+"tarikh_isbahan:975"
+]
+],
+"student|kg:28344": [
+"kg:53503",
+[
+"tarikh_isbahan:975"
+]
+]
+},
+"سليط بن عبد الله": {
+"student|kg:16144": [
+"kg:18464",
+[
+"itqan:10123"
+]
+]
+},
+"عمر بن ابراهيم ابو الاذان البغدادي": {
+"teacher|kg:30112": [
+"kg:25088",
+[
+"itqan:2545",
+"shuyukh_tabarani:704"
+]
+]
+},
+"علي بن احمد بن بشر العسكري": {
+"student|noor:1170": [
+"kg:75359",
+[
+"tabaqat_aclam:804"
+]
+]
+},
+"ابو بكر احمد بن علي": {
+"teacher|kg:7141": [
+"kg:474",
+[
+"tahdhib_kamal:81"
+]
+]
+},
+"محمد بن يونس": {
+"student|noor:3390": [
+"kg:31106",
+[
+"tahdhib_kamal:6320"
+]
+],
+"teacher|kg:7520": [
+"kg:31106",
+[
+"tahdhib_kamal:6320"
+]
+]
+},
+"ابو القاسم علي بن محمد": {
+"teacher|noor:3610": [
+"kg:24657",
+[
+"mustadrakat:11035"
+]
+]
+},
+"بشر بن ادم": {
+"student|kg:10024": [
+"kg:1864",
+[
+"tahdhib_kamal:674"
+]
+],
+"student|kg:68865": [
+"kg:1864",
+[
+"tahdhib_kamal:674"
+]
+],
+"student|kg:30900": [
+"kg:1864",
+[
+"tahdhib_kamal:674"
+]
+]
+},
+"محمد بن شيبه": {
+"student|noor:2040": [
+"kg:7024",
+[
+"tahdhib_kamal:5891"
+]
+]
+},
+"محمد بن مالك": {
+"student|noor:3661": [
+"noor:25009",
+[
+"jamic_ruwat:5156"
+]
+]
+},
+"ابو علي الحسن بن احمد بن ابراهيم بن الحسن بن محمد بن شاذان": {
+"teacher|kg:41527": [
+"kg:14773",
+[
+"tarikh_baghdad:3771",
+"tarikh_islam:30320"
+]
+]
+},
+"محمد بن صلت": {
+"student|kg:472": [
+"kg:6849",
+[
+"tahdhib_kamal:5901"
+]
+]
+},
+"احمد بن محمد السري بن يحيي التميمي": {
+"teacher|kg:32116": [
+"kg:46902",
+[
+"itqan:3602"
+]
+]
+},
+"الحسن بن عطيه": {
+"student|noor:4033": [
+"kg:1278",
+[
+"tahdhib_kamal:1242"
+]
+]
+},
+"عبد الرحمن بن محمد": {
+"student|noor:166": [
+"kg:4478",
+[
+"jarh:8740",
+"thiqat_qutlubugha:6722"
+]
+]
+},
+"عمر بن احمد": {
+"student|noor:478": [
+"kg:25065",
+[
+"tarikh_dimashq:5262"
+]
+]
+},
+"محمد بن احمد": {
+"student|noor:5604": [
+"kg:60643",
+[
+"naqd_rijal:4435"
+]
+],
+"student|noor:2921": [
+"kg:60506",
+[
+"khui:10421",
+"mufid:9872",
+"mustadrakat:13140"
+]
+],
+"teacher|kg:23475": [
+"kg:28242",
+[
+"itqan:7428",
+"tarikh_dimashq:5988"
+]
+]
+},
+"ابو الحسين احمد بن محمد بن عباد الرازي": {
+"teacher|noor:5273": [
+"kg:10333",
+[
+"mustadrakat:1596"
+]
+]
+},
+"محمد بن عبيد العقيقي": {
+"teacher|noor:8637": [
+"kg:7152",
+[
+"tahdhib_kamal:6043"
+]
+]
+},
+"محمد بن علي الخطيب": {
+"teacher|noor:3891": [
+"kg:7192",
+[
+"tarikh_dimashq:6897"
+]
+]
+},
+"محمد بن كثير": {
+"teacher|kg:2492": [
+"kg:7250",
+[
+"itqan:1191"
+]
+]
+},
+"ابو يوسف يعقوب بن اسحاق": {
+"teacher|noor:6225": [
+"kg:34190",
+[
+"shuyukh_tabarani:1141"
+]
+]
+},
+"محمد بن احمد بن الربيع الاقرع": {
+"student|noor:2921": [
+"kg:60506",
+[
+"khui:10421",
+"mufid:9872",
+"mustadrakat:13140"
+]
+]
+},
+"محمد بن الصلت": {
+"teacher|noor:47037": [
+"kg:6849",
+[
+"tahdhib_kamal:5901"
+]
+],
+"teacher|noor:6170": [
+"kg:6849",
+[
+"tahdhib_kamal:5901"
+]
+],
+"student|noor:1334": [
+"kg:6849",
+[
+"tahdhib_kamal:5901"
+]
+],
+"teacher|noor:5887": [
+"kg:6849",
+[
+"tahdhib_kamal:5901"
+]
+],
+"teacher|noor:2707": [
+"kg:6849",
+[
+"tahdhib_kamal:5901"
+]
+]
+},
+"محمد بن فضل": {
+"student|noor:3178": [
+"kg:6856",
+[
+"tahdhib_kamal:6144"
+]
+]
+},
+"ابو طالب محمد بن الحسن": {
+"teacher|noor:5117": [
+"kg:27623",
+[
+"tarikh_dimashq:6324"
+]
+]
+},
+"احمد بن خازم": {
+"teacher|noor:48161": [
+"kg:9799",
+[
+"jarh:126"
+]
+]
+},
+"محمد بن سعد الصوفي": {
+"student|kg:10111": [
+"kg:29197",
+[
+"itqan:6958"
+]
+],
+"teacher|kg:2969": [
+"kg:29197",
+[
+"itqan:6958"
+]
+]
+},
+"ابو المغيره عبيد الله بن المغيره": {
+"teacher|kg:4980": [
+"kg:5375",
+[
+"tahdhib_kamal:4285"
+]
+]
+},
+"الفضل بن يعقوب": {
+"student|kg:477": [
+"kg:1563",
+[
+"itqan:3944"
+]
+]
+},
+"علي بن احمد بن النضر الازدي بن بنت معاويه بن عمرو ابو غالب": {
+"teacher|kg:8361": [
+"kg:23922",
+[
+"shuyukh_tabarani:656"
+]
+]
+},
+"الحسن بن الحسين بن علي": {
+"teacher|noor:5507": [
+"noor:1058",
+[
+"tabaqat_aclam:1805"
+]
+]
+},
+"محمد بن محمد النحوي": {
+"student|noor:4980": [
+"kg:30606",
+[
+"tarikh_dimashq:7073"
+]
+]
+},
+"حسين بن حسن": {
+"student|kg:488": [
+"kg:1318",
+[
+"itqan:71250"
+]
+]
+},
+"ابو الحسن احمد بن علي المعدل": {
+"student|noor:4155": [
+"kg:10030",
+[
+"tarikh_dimashq:84"
+]
+]
+},
+"ابو بكر محمد بن عبد الله": {
+"teacher|noor:41835": [
+"kg:29747",
+[
+"shuyukh_tabari:652"
+]
+]
+},
+"احمد بن محمد بن مروان الغزال": {
+"student|noor:5254": [
+"kg:61562",
+[
+"mustadrakat:1699"
+]
+],
+"teacher|wiki:6fd7c39e9f6e": [
+"kg:61562",
+[
+"mustadrakat:1699"
+]
+]
+},
+"احمد بن محمد بن عبد الله بن جعفر": {
+"student|noor:5128": [
+"kg:10358",
+[
+"mustadrakat:1604"
+]
+]
+},
+"خالد بن يزيد": {
+"teacher|kg:16090": [
+"kg:2691",
+[
+"tahdhib_kamal:1657"
+]
+]
+},
+"احمد بن خالد الرازي": {
+"teacher|noor:25092": [
+"kg:34862",
+[
+"tarikh_islam:26130"
+]
+]
+},
+"علي بن حكيم": {
+"student|noor:9114": [
+"kg:5761",
+[
+"tahdhib_kamal:4656"
+]
+],
+"teacher|noor:2258": [
+"kg:5761",
+[
+"tahdhib_kamal:4656"
+]
+]
+},
+"ابو مسعود عبد الله بن محمد بن احمد": {
+"teacher|kg:28253": [
+"kg:60540",
+[
+"tarikh_isbahan:1025"
+]
+]
+},
+"القاضي ابو طاهر محمد بن عبد الله": {
+"student|kg:59019": [
+"kg:52301",
+[
+"tarikh_dimashq:6621"
+]
+]
+},
+"اسماعيل بن زياد": {
+"teacher|kg:61085": [
+"kg:12425",
+[
+"tarikh_isbahan:394"
+]
+]
+},
+"عبد الله بن حارث": {
+"student|kg:6197": [
+"kg:4688",
+[
+"itqan:417"
+]
+],
+"teacher|kg:4980": [
+"kg:4688",
+[
+"itqan:417"
+]
+]
+},
+"علي بن عبد الله بن مالك الواسطي": {
+"student|noor:659": [
+"kg:41771",
+[
+"mustadrakat:10834"
+]
+]
+},
+"عبد الكريم بن علي": {
+"student|noor:4093": [
+"kg:80489",
+[
+"tarikh_dimashq:4282"
+]
+]
+},
+"محمد بن يوسف الرازي": {
+"student|noor:25596": [
+"kg:74540",
+[
+"khui:12446"
+]
+]
+},
+"حفص بن عمر الكبر": {
+"student|kg:30386": [
+"kg:15518",
+[
+"tarikh_baghdad:4315"
+]
+]
+},
+"ابو جعفر احمد بن محمد بن احمد": {
+"teacher|noor:3616": [
+"kg:67124",
+[
+"tarikh_isbahan:214"
+]
+]
+},
+"ابو بكر احمد بن ابراهيم بن الحسن ابن محمد بن شاذان": {
+"teacher|noor:3388": [
+"kg:9703",
+[
+"mustadrakat:613"
+]
+]
+},
+"احمد بن محمد الحداد المعروف ببكير": {
+"teacher|noor:5729": [
+"kg:10312",
+[
+"tarikh_islam:27405"
+]
+]
+},
+"عبد الله بن قيس": {
+"teacher|noor:3425": [
+"kg:5021",
+[
+"itqan:151"
+]
+]
+},
+"علي بن يحيي": {
+"student|noor:9090": [
+"noor:25650",
+[
+"tarikh_dimashq:5205"
+]
+]
+},
+"الحسين بن محمد المقري": {
+"student|kg:15371": [
+"kg:36765",
+[
+"khui:3643"
+]
+]
+},
+"ابو القاسم علي بن الحسن الشافعي": {
+"teacher|kg:24164": [
+"kg:24162",
+[
+"tarikh_dimashq:4926"
+]
+]
+},
+"ابو بشر سلمه بن بشر": {
+"teacher|wiki:fb5fb3b81dbe": [
+"kg:3496",
+[
+"tahdhib_kamal:2442",
+"tarikh_dimashq:2693"
+]
+]
+},
+"الحسين بن زيد": {
+"student|kg:27606": [
+"kg:1328",
+[
+"tahdhib_kamal:1307"
+]
+]
+},
+"صالح بن عبد الله": {
+"student|kg:6976": [
+"kg:19482",
+[
+"tacjil:465"
+]
+]
+},
+"بكر بن احمد البصري": {
+"teacher|kg:7901": [
+"kg:12992",
+[
+"lisan:1613"
+]
+]
+},
+"يحيي بن يعلي": {
+"student|kg:5049": [
+"kg:8357",
+[
+"itqan:7721"
+]
+]
+},
+"القاسم بن عبد الرحمن": {
+"student|kg:2288": [
+"kg:1582",
+[
+"itqan:1565"
+]
+]
+},
+"نصر بن الحكم المودب": {
+"student|kg:14997": [
+"kg:61978",
+[
+"tarikh_baghdad:7247"
+]
+]
+},
+"ابو الحسن رجاء بن محمد": {
+"teacher|kg:7043": [
+"kg:2914",
+[
+"tahdhib_kamal:1893"
+]
+]
+},
+"علي بن الحسين الصفار": {
+"student|kg:15355": [
+"kg:23847",
+[
+"itqan:1968"
+]
+],
+"teacher|kg:7971": [
+"kg:23847",
+[
+"itqan:1968"
+]
+]
+},
+"محمد بن ابراهيم المكي": {
+"student|noor:1156": [
+"kg:28540",
+[
+"mustadrakat:12935"
+]
+]
+},
+"عبد الله بن احمد بن محمد": {
+"teacher|kg:23642": [
+"kg:4657",
+[
+"itqan:333"
+]
+]
+},
+"محمد بن احمد بن النضر الازدي ابن بنت معاويه بن عمرو": {
+"teacher|noor:4849": [
+"kg:28164",
+[
+"shuyukh_tabarani:802"
+]
+]
+},
+"القاضي ابو عبد الله الحسين بن علي بن هارون الضبي": {
+"teacher|kg:77666": [
+"kg:36390",
+[
+"mustadrakat:5222"
+]
+]
+},
+"محمد بن ابان": {
+"student|noor:4085": [
+"kg:6749",
+[
+"itqan:3459"
+]
+],
+"student|wiki:dd999c5dae06": [
+"kg:27987",
+[
+"muttafiq:1198"
+]
+]
+},
+"احمد بن اصرم": {
+"teacher|kg:17881": [
+"kg:9695",
+[
+"tarikh_isbahan:24"
+]
+]
+},
+"محمد بن حرير": {
+"student|noor:8730": [
+"kg:28842",
+[
+"shuyukh_tabarani:838"
+]
+]
+},
+"محمد بن شجاع": {
+"student|kg:1325": [
+"kg:29335",
+[
+"kamil:1762"
+]
+]
+},
+"ابو علي الحسين بن محمد المقري": {
+"student|kg:15371": [
+"kg:36765",
+[
+"khui:3643"
+]
+]
+},
+"محمد بن الحسين": {
+"teacher|noor:40088": [
+"kg:27683",
+[
+"tarikh_baghdad:669"
+]
+]
+},
+"محمد بن احمد النيسابوري": {
+"teacher|noor:47102": [
+"kg:28156",
+[
+"tarikh_dimashq:6042"
+]
+]
+},
+"محمد بن عياد ابو عباده": {
+"student|kg:5822": [
+"kg:29427",
+[
+"itqan:12681"
+]
+]
+},
+"عبد الله بن عبد الرحمن الانصاري": {
+"student|noor:25950": [
+"kg:4904",
+[
+"ikmal_husayni:458",
+"thiqat:8439"
+]
+]
+},
+"ابو بكر احمد بن محمد بن احمد المعروف ببكير مكه": {
+"teacher|kg:4657": [
+"kg:10312",
+[
+"tarikh_baghdad:2540"
+]
+]
+},
+"عنبسه بن سعيد": {
+"student|kg:8053": [
+"kg:6250",
+[
+"thiqat:9798"
+]
+]
+},
+"محمد بن يوسف الرازي المقري": {
+"student|noor:25596": [
+"kg:74540",
+[
+"khui:12446"
+]
+]
+},
+"ابو الحسن محمد بن جعفر بن محمد بن نوح بن دراج": {
+"student|noor:25596": [
+"kg:28893",
+[
+"mustadrakat:13563"
+]
+]
+},
+"ابو عبد الله محمد بن ابراهيم الاصبهاني": {
+"teacher|kg:1326": [
+"kg:28575",
+[
+"itqan:4221"
+]
+]
+},
+"احمد بن محمد الحداد ببكير": {
+"teacher|noor:5729": [
+"kg:10312",
+[
+"tarikh_islam:27405"
+]
+]
+},
+"محمد بن نصر ابو الاحوص الابرم": {
+"student|kg:24763": [
+"kg:30849",
+[
+"itqan:5695",
+"tarikh_baghdad:1727"
+]
+]
+},
+"محمد بن عبد الله بن حفص": {
+"teacher|kg:30772": [
+"kg:7110",
+[
+"tahdhib_kamal:5938"
+]
+]
+},
+"محمد بن احمد بن حمدان": {
+"teacher|kg:36253": [
+"kg:28231",
+[
+"tarikh_dimashq:5982"
+]
+]
+},
+"ابو محمد عبد الله بن محمد السقا": {
+"teacher|noor:8722": [
+"kg:23073",
+[
+"tarikh_baghdad:5269"
+]
+]
+},
+"ابو عبد الله محمد بن الحسن الدينوري": {
+"student|kg:54373": [
+"kg:27610",
+[
+"tarikh_dimashq:6315"
+]
+]
+},
+"عبد الله بن معبد": {
+"student|kg:4179": [
+"kg:5097",
+[
+"itqan:3887"
+]
+]
+},
+"ابو الحسن علي بن محمد السبعي": {
+"teacher|kg:31063": [
+"kg:46449",
+[
+"itqan:12788"
+]
+]
+},
+"محمد بن داود": {
+"teacher|kg:15524": [
+"kg:29091",
+[
+"lisan:6989"
+]
+]
+},
+"ايوب بن اسحاق": {
+"teacher|kg:7679": [
+"kg:11118",
+[
+"tarikh_dimashq:923"
+]
+]
+},
+"محمد بن جعفر بن ابراهيم الهمداني": {
+"student|noor:5321": [
+"kg:28858",
+[
+"khui:10700"
+]
+]
+},
+"محمد بن اسحاق القاضي": {
+"student|kg:34573": [
+"kg:28674",
+[
+"tarikh_dimashq:6176"
+]
+]
+},
+"احمد بن محمد بن بنان ابو علي الدقاق": {
+"teacher|kg:8592": [
+"kg:55390",
+[
+"tarikh_baghdad:2612"
+]
+]
+},
+"محمد بن حجاج": {
+"teacher|kg:8618": [
+"kg:27542",
+[
+"tarikh_dimashq:6295"
+]
+]
+},
+"عثمان بن عبد الله": {
+"teacher|kg:3299": [
+"kg:5537",
+[
+"itqan:2320"
+]
+]
+},
+"عبد الصمد بن علي": {
+"student|noor:8906": [
+"kg:21221",
+[
+"tarikh_dimashq:4167"
+]
+]
+},
+"حسن بن بشر": {
+"teacher|kg:8160": [
+"kg:1256",
+[
+"itqan:3965"
+]
+]
+},
+"محمد بن خلف": {
+"student|noor:5233": [
+"kg:6952",
+[
+"tahdhib_kamal:5790"
+]
+]
+},
+"الفضل بن محمد": {
+"teacher|kg:7309": [
+"kg:26506",
+[
+"kamil:1639"
+]
+]
+},
+"ابو اسحاق ابراهيم بن نصر": {
+"teacher|noor:8723": [
+"kg:40525",
+[
+"tadwin:876"
+]
+]
+},
+"احمد بن العلاء اخو هلال بن العلاء": {
+"student|kg:28972": [
+"kg:9651",
+[
+"tarikh_dimashq:141"
+]
+]
+},
+"ابو العباس الحسن بن سعيد": {
+"student|kg:28879": [
+"kg:14868",
+[
+"lisan:2356"
+]
+]
+},
+"احمد بن محمد عبد الله ابو العباس القطان": {
+"teacher|kg:28856": [
+"kg:10373",
+[
+"tarikh_baghdad:2721"
+]
+]
+},
+"محمد بن حسان": {
+"teacher|kg:8516": [
+"kg:6922",
+[
+"tahdhib_kamal:5739"
+]
+]
+},
+"محمد بن جعفر بن محمد التميمي": {
+"teacher|kg:57731": [
+"kg:28875",
+[
+"tarikh_dimashq:6271"
+]
+]
+},
+"ابو حميد عبد الله بن محمد": {
+"student|kg:44901": [
+"kg:5055",
+[
+"tahdhib_kamal:3529"
+]
+]
+},
+"حسن بن حسن": {
+"student|kg:4776": [
+"kg:1251",
+[
+"tahdhib_kamal:1212",
+"tarikh_dimashq:1394"
+]
+]
+},
+"الحسن بن علي اخو المقتول بفخ": {
+"student|noor:593": [
+"noor:1160",
+[
+"dhayl_dubaythi:1204"
+]
+]
+},
+"موسي بن محمد الوراق": {
+"teacher|kg:848": [
+"kg:32438",
+[
+"tarikh_baghdad:7019"
+]
+]
+},
+"عبد الرحمن بن مالك": {
+"student|kg:488": [
+"kg:20878",
+[
+"jarh:8771"
+]
+]
+},
+"ابو الحسن محمد بن اسحاق": {
+"student|wiki:cc44f4e9884d": [
+"kg:28674",
+[
+"tarikh_dimashq:6176"
+]
+]
+},
+"ابو الحسن علي بن احمد بن الحسن": {
+"teacher|noor:47013": [
+"kg:69158",
+[
+"dhayl_najjar:546"
+]
+]
+},
+"الحسن بن اسحاق": {
+"student|kg:14783": [
+"kg:14805",
+[
+"tarikh_dimashq:1371",
+"tarikh_isbahan:557"
+]
+]
+},
+"السيد ابو البركات علي بن الحسين الحسني": {
+"teacher|noor:5507": [
+"kg:23848",
+[
+"khui:8238"
+]
+]
+},
+"عمر بن الحكم": {
+"student|kg:2154": [
+"kg:5910",
+[
+"tahdhib_kamal:4817"
+]
+]
+},
+"عبد الله بن رجا": {
+"student|noor:159": [
+"kg:4806",
+[
+"itqan:7087"
+]
+]
+},
+"ابراهيم بن اسماعيل": {
+"student|noor:20748": [
+"kg:794",
+[
+"itqan:2035"
+]
+]
+},
+"ابراهيم بن عبد الواحد": {
+"student|noor:5301": [
+"kg:11611",
+[
+"tarikh_dimashq:520"
+]
+]
+},
+"ابو العز محمد بن علي": {
+"teacher|noor:5604": [
+"kg:54605",
+[
+"jamic_ruwat:5005"
+]
+]
+},
+"محمد بن هارون ابو جعفر": {
+"student|kg:30623": [
+"kg:30892",
+[
+"itqan:2574"
+]
+]
+},
+"ابو الحسن احمد بن محمد بن": {
+"teacher|kg:1276": [
+"kg:10185",
+[
+"tarikh_dimashq:307"
+]
+]
+},
+"محمد بن سعيد ابو يحيي البغدادي": {
+"teacher|kg:8268": [
+"kg:6992",
+[
+"itqan:2285"
+]
+]
+},
+"السيد محمد بن الحسين العلوي": {
+"teacher|kg:52011": [
+"kg:27707",
+[
+"itqan:1826"
+]
+]
+},
+"عبد الله بن ابراهيم بن قتيبه البرقي": {
+"student|noor:6079": [
+"kg:58582",
+[
+"mustadrakat:8640"
+]
+]
+},
+"حصين بن عبد الرحمن من ال سعد بن معاذ": {
+"student|kg:2288": [
+"kg:2396",
+[
+"itqan:5530"
+]
+]
+},
+"الحسن بن علي بن صالح الصوفي": {
+"teacher|noor:429": [
+"noor:1160",
+[
+"mustadrakat:4429"
+]
+]
+},
+"محمد بن عباد": {
+"student|noor:4316": [
+"kg:29427",
+[
+"jarh:13426"
+]
+]
+},
+"محمد بن فيض بن فياض العجلي الساري": {
+"teacher|kg:66154": [
+"noor:6502",
+[
+"mustadrakat:14956"
+]
+]
+},
+"علقمه بن وقاص ب": {
+"student|kg:6796": [
+"kg:5719",
+[
+"itqan:18",
+"siyar:8163"
+]
+]
+},
+"ابو بكر محمد بن عبد الله ريذه": {
+"teacher|kg:18570": [
+"kg:29803",
+[
+"tarikh_dimashq:6654"
+]
+]
+},
+"ابو بكر احمد بن عمرو": {
+"student|kg:22989": [
+"kg:10089",
+[
+"itqan:196"
 ]
 ]
 }
