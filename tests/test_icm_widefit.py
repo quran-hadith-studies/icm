@@ -389,3 +389,100 @@ def test_a_name_tagged_by_hand_in_the_same_hadith_elsewhere(monkeypatch):
     assert a["auto"] == dict(id="kg:8280", rule="text_twin", n=1, tot=1, src="text_twin", prec=identity.TEXT_TWIN_PREC)
     assert run(77, exact="kg:5")[2].get("auto") is None and run(79)[0] == 0 and run(77, corpus="kg")[0] == 0
     assert {"site_tag", "text_twin"} <= set(identity.AUTO_SRC_FA)
+
+
+def test_a_written_name_with_its_father_may_be_a_person(alike):
+    alike(widefit.kg_person(1, "محمد بن عمر بن محمد بن سالم", "", "الجعابي"), widefit.kg_person(2, "محمد بن عمر بن واقد", "", "الواقدي"),
+          widefit.kg_person(3, "محمد بن علي بن عمر"))
+    assert widefit.may_be("محمد بن عمر", "kg:1") == 1 and widefit.may_be("محمد بن عمر", "kg:2") == 1      # his name and his father
+    assert widefit.may_be("أبو بكر محمد بن عمر الجعابي", "kg:1") == 2                                   # … and a third thing of his
+    assert widefit.may_be("محمد بن عمر الجعابي", "kg:2") == 0                                           # the nisba is another man's
+    assert widefit.may_be("محمد بن عمر", "kg:3") == 0                                                   # a father skipped
+    assert widefit.may_be("محمد", "kg:1") == 0 and widefit.may_be("محمد بن عمر", "kg:9") == 0           # no father written; no such person
+
+
+def test_of_the_men_the_book_has_beside_the_neighbours_the_one_the_name_may_be(monkeypatch):
+    from icm.build import corpus_ctx
+    wk = dict(rejected=set())
+    monkeypatch.setattr(widefit, "_index", ({f"kg:{i}": dict(id=f"kg:{i}", L=[str(i)], F=[], KU=set(), A=set()) for i in range(1, 9)}, {}))
+    monkeypatch.setattr(widefit, "_same", lambda a, b: {a["id"], b["id"]} == {"kg:1", "kg:4"})
+    k = "محمد بن عمر القاضي"
+
+    def run(after, before, how=None, first=False, **more):
+        how = how or {"kg:1": 1, "kg:2": 1, "kg:4": 1}
+        monkeypatch.setattr(widefit, "may_be", lambda core, pid: how.get(pid, 0))
+        monkeypatch.setattr(corpus_ctx, "book_beside", lambda book, pid: ({"kg:10": (after, {}), "kg:20": ({}, before), "kg:30": (after, {})}.get(pid, ({}, {}))) if book == "b" else ({}, {}))
+        author = dict(_place("المؤلف"), kind="collector", role="collector", exact="kg:30")
+        s, t = dict(_place("ابو احمد"), exact="kg:10"), dict(_place("الفتح بن عمرو"), exact="kg:20")
+        e = dict(_place(k), **more)
+        places = [e, t] if first else [s, e, t]
+        ks = [k, "الفتح بن عمرو"] if first else ["ابو احمد", k, "الفتح بن عمرو"]
+        return identity._book_alike_links([(dict(wid="w", elems=[author] + places), dict(corpus="v02", hid=1, book="b"), places, ks)], wk), e
+    n, e = run({"kg:1": 2, "kg:8": 9}, {"kg:4": 1})
+    assert n == 1 and e["auto"] == dict(id="kg:1", rule="book_alike", n=3, tot=3, src="book_alike", prec=identity.BOOK_ALIKE_PREC)   # both records of the one man
+    n, e = run({"kg:1": 2}, {})
+    assert n == 0 and e["sugg"]["rule"] == "book_alike_side" and e["sugg"]["id"] == "kg:1"
+    assert not run({"kg:1": 2, "kg:2": 1}, {})[1].get("sugg")                    # two men beside the one neighbour
+    n, e = run({"kg:1": 4, "kg:2": 1}, {"kg:1": 1})
+    assert n == 1 and e["auto"]["id"] == "kg:1"                                  # two men, one of them beside both, five times
+    assert run({"kg:1": 2, "kg:2": 1}, {"kg:1": 1})[0] == 0                      # … fewer: left open
+    n, e = run({"kg:1": 2}, {}, first=True)
+    assert n == 0 and not e.get("sugg")                                          # the author alone before the first narrator: not by name and father only
+    assert run({"kg:1": 2}, {}, how={"kg:1": 2}, first=True)[1]["sugg"]["rule"] == "book_alike_author"
+    assert run({"kg:1": 2}, {"kg:1": 1}, first=True)[0] == 1                     # the author and the narrator after him
+    assert run({"kg:1": 2}, {"kg:1": 1}, sugg=dict(id="kg:2", rule="corpus_n"))[0] == 0 and run({"kg:1": 2}, {"kg:1": 1}, amb=["kg:2"])[0] == 0
+    n, e = run({"kg:1": 2}, {"kg:1": 1}, sugg=dict(id="kg:4", rule="book_full"))
+    assert n == 1 and e["auto"]["rule"] == "book_alike" and "sugg" not in e      # what a usage table learnt from this rule's own place is no bar
+    assert run({"kg:1": 2}, {}, sugg=dict(id="kg:1", rule="book_full"))[1]["sugg"]["rule"] == "book_full"      # beside one only: the suggestion stands
+    assert run({"kg:1": 2}, {"kg:1": 1}, sugg=dict(id="kg:1", rule="adj"))[0] == 0
+    imam = f"noor:{next(iter(identity.INFALLIBLE_IDS))}"
+    assert run({imam: 5}, {imam: 5}, how={imam: 1})[0] == 0 and run({"kg:30": 5}, {"kg:30": 5}, how={"kg:30": 1})[0] == 0   # no Imam, no author of the chain
+    assert "book_alike" in identity.AUTO_SRC_FA and {"book_alike_side", "book_alike_author"} <= set(identity.SUGG_FA)
+
+
+def test_the_pairs_inside_a_book_with_its_author_before_the_first_narrator(tmp_path):
+    import sqlite3
+    from icm import config, corpus
+    from icm.build import corpus_ctx as cc
+    src = str(tmp_path / "v02.sqlite")
+    db = sqlite3.connect(src)
+    db.executescript("create table hadith(book text); create table chain_narrator(hrow int, aid text, seq int, role text, k text, pid text, tier text, kind text, rule text);")
+    chains = {1: ("b1", [("collector", "wiki:a", "exact", None), ("narrator", "kg:1", "auto", "name"), ("narrator", None, "frag", "wording"), ("narrator", "kg:2", "exact", None)]),
+              2: ("b1", [("collector", "wiki:a", "exact", None), ("narrator", "kg:1", "auto", "book_alike"), ("narrator", "kg:2", "exact", None)]),
+              3: ("b2", [("narrator", "kg:1", "auto", "name"), ("narrator", "kg:3", "suggested", "adj"), ("narrator", "kg:2", "exact", None)])}
+    for h, (b, pl) in chains.items():
+        db.execute("insert into hadith values (?)", (b,))
+        for seq, (role, pid, tier, rule) in enumerate(pl):
+            db.execute("insert into chain_narrator values (?,?,?,?,?,?,?,?,?)", (h, "a", seq, role, "x", pid, tier, "name", rule))
+    db.commit()
+    old = (config.NAMES_DB, corpus._books_meta)
+    config.NAMES_DB = str(tmp_path / "names.sqlite")
+    corpus._books_meta = {}
+    try:
+        cc.build(src=src, log=lambda *a: None)
+        assert cc.book_beside("b1", "kg:1") == ({"kg:2": 1}, {"wiki:a": 1})         # the frag skipped, the rule's own place left out
+        assert cc.book_beside("b1", "wiki:a") == ({"kg:1": 1}, {})
+        assert cc.book_beside("b2", "kg:1") == ({}, {}) and cc.book_beside("b9", "kg:1") == ({}, {}) and cc.book_beside("b1", None) == ({}, {})
+    finally:
+        config.NAMES_DB, corpus._books_meta = old
+        cc._META.clear()
+
+
+def test_a_person_the_same_hadith_writes_another_way_is_the_middle_level(monkeypatch):
+    monkeypatch.setattr(identity, "SITE_TAGS", {})
+    monkeypatch.setattr(identity, "TEXT_TWINS", {"77": {"وكيع": "kg:8280"}})
+    monkeypatch.setattr(identity, "TWIN_LIKE", {"77": {"وكيع": "kg:1", "محمد بن علي": "noor:5486"}})
+    a, b = _place("وكيع"), dict(_place("محمد بن علي"), sugg=dict(id="kg:9", rule="adj"))
+    n = identity._site_links([(dict(wid="w", elems=[a, b]), dict(corpus="v02", hid=77), [a, b], ["وكيع", "محمد بن علي"])])
+    assert n == 2 and a["auto"]["rule"] == "text_twin" and a["auto"]["id"] == "kg:8280"       # the same written name first
+    assert b["auto"] == dict(id="noor:5486", rule="twin_like", n=1, tot=1, src="twin_like", prec=identity.TWIN_LIKE_PREC) and "sugg" not in b
+    assert "twin_like" in identity.AUTO_SRC_FA
+
+
+def test_the_shipped_twin_like_table_is_ids_only():
+    import json, os
+    p = os.path.join(os.path.dirname(identity.__file__), "data", "twin_like.json")
+    if not os.path.exists(p):
+        pytest.skip("no twin-like table yet")
+    tags = json.load(open(p, encoding="utf-8"))["tags"]
+    assert tags and all(h.isdigit() and v.split(":")[0] in ("kg", "noor", "wiki") for h, got in tags.items() for v in got.values())

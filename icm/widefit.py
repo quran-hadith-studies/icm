@@ -608,3 +608,21 @@ def like(core: str, lo: int = 0, hi: int = 0) -> Optional[dict]:
     c, p = max(fits, key=lambda x: (x[0]["tight"], x[0]["ev"], x[1]["id"]))
     return dict(id=p["id"], label=p["label"], n=1, near=near, ev=c["ev"] if same else min(c["ev"], 3) if c["ev"] >= 3 else 2,
                 strong=bool(same) and c["tight"] and P["form"] == "name" and len(P["line"]) >= 2 and not P["second"])
+
+
+def may_be(core: str, pid: str) -> int:
+    """Whether a written name with its father may be this person (``compare``): 2 his name, his father and one more thing of his agree
+    with nothing against, 1 his name and his father with nothing against, 0 another man, a father skipped, or a name written without
+    its father (nothing to tell by). For a man a rule already found another way: beside the same neighbours in the same book
+    (``identity._book_alike_links``), in the same hadith under another written form (the twins of ``data/twin_like.json``)."""
+    p = index()[0].get(pid)
+    P = shape(core)
+    if not p or not P or P["form"] != "name" or len(P["line"]) < 2:
+        return 0
+    c = compare(P, p)
+    if not c or c["v"] == "unlikely":
+        return 0
+    if not (len(p["L"]) >= 2 and _eq(P["line"][1], p["L"][1])) \
+            and not any(len(f) >= 2 and _eq(f[0], P["line"][0]) and _eq(f[1], P["line"][1]) for f in p["F"]):
+        return 0
+    return 2 if c["v"] == "same" else 1

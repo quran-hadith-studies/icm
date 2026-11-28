@@ -1122,6 +1122,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     n_auto += _wide_lead_links(rows, trad, wk)                  # a full name against every field both databases hold of a person
     n_auto += _wide_like_links(rows, wk)                        # … and the one person it is like, when nobody fits it word for word
     n_auto += _alike_links(rows, wk)                            # … or, when several are like it, the one next to both neighbours
+    n_auto += _book_alike_links(rows, wk)                       # … or the one man the same book has beside the same neighbours
     _source_links(rows)                                       # … or the one a biographical dictionary outside the databases names beside them
     n_auto += _first_father_links(rows)                         # «ومنه، عن أبيه عن سعد» in a late compilation: whose father, by the teacher after him
     n_auto += _neighbour_links(rows, trad, wk)
@@ -1322,7 +1323,16 @@ try:
     TEXT_TWINS: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "text_twins.json"), encoding="utf-8"))["tags"]
 except (FileNotFoundError, KeyError, ValueError):
     TEXT_TWINS = {}
+try:
+    # the same again, for a place the copy writes another way: the copy's person the written name may be, beside a neighbour both chains have
+    TWIN_LIKE: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "twin_like.json"), encoding="utf-8"))["tags"]
+except (FileNotFoundError, KeyError, ValueError):
+    TWIN_LIKE = {}
 TEXT_TWIN_PREC = 0.98
+TWIN_LIKE_PREC = 0.97        # on places the sources tag themselves, hidden: see data/twin_like.json
+AUTO_SRC_FA["twin_like"] = ("همین حدیث (به متن) در نسخه‌ای دیگر هست که سندش شخص دارد (گراف دانش، «موسوعة الحدیث»، سندهای نور یا جاهای تعیین‌شده‌ی خودِ پیکره)؛ "
+                            "آن‌جا نام به صورتِ دیگری نوشته شده، ولی شخصِ آن‌جا می‌تواند همین نام باشد (نام و پدر همان، یا نامِ کوتاه با همان واژه‌ها) و "
+                            "کنارِ همان راویِ همسایه آمده است (data/twin_like.json)")
 AUTO_SRC_FA["text_twin"] = ("همین حدیث (به متن) در کتابی از گراف دانش هست که سندش با دست پیوند خورده، و آن‌جا همین نام همین شخص است (data/text_twins.json)؛ "
                             "نامِ کوتاه یا خویشاوند فقط وقتی که همسایه‌اش هم در آن سند به همین صورت نوشته شده باشد")
 SITE_TAG_PREC = 0.99         # where the table had settled the place itself (middle level), the tag is the same man in 99 of 100 (the same man in the other database counted)
@@ -1333,11 +1343,12 @@ AUTO_SRC_FA["site_tag"] = ("در همین حدیث در «موسوعة الحد�
 def _site_links(rows) -> int:
     """A place whose written name is tagged by hand in the same hadith elsewhere: on the hadith site, for the books the KG lacks
     (``data/site_tags.json``: its narrator ids are the KG's; ``site_tag``), or in a KG book the text of the hadith finds
-    (``data/text_twins.json``; ``text_twin``). That person, the middle level. Before every other rule, so the neighbours can lean on it."""
+    (``data/text_twins.json``; ``text_twin``), or in such a copy under another written form (``data/twin_like.json``; ``twin_like``).
+    That person, the middle level. Before every other rule, so the neighbours can lean on it."""
     n = 0
     for ch, rec, places, ks in rows:
         hid = str(rec["hid"]) if rec and rec.get("corpus") == "v02" else None
-        for table, rule, prec in ((SITE_TAGS, "site_tag", SITE_TAG_PREC), (TEXT_TWINS, "text_twin", TEXT_TWIN_PREC)):
+        for table, rule, prec in ((SITE_TAGS, "site_tag", SITE_TAG_PREC), (TEXT_TWINS, "text_twin", TEXT_TWIN_PREC), (TWIN_LIKE, "twin_like", TWIN_LIKE_PREC)):
             got = table.get(hid) if hid else None
             if not got:
                 continue
@@ -1412,6 +1423,88 @@ def _alike_links(rows, wk: dict) -> int:
                 e["sugg"] = dict(id=pick, rule="alike_both_top", n=a, tot=a + b, src="alike", prec=ALIKE_TOP_PREC)
             elif a >= 10 and a >= 10 * max(b, 0.5):
                 e["sugg"] = dict(id=pick, rule="alike_one_side", n=a, tot=a + b, src="alike", prec=ALIKE_ONE_PREC)
+    return n
+
+
+BOOK_ALIKE_PREC = 0.9        # beside both neighbours in the same book: 99.5% of 60,000 settled places (their own pair taken out); read on open places 23 of 23 I could tell
+BOOK_ALIKE_SIDE_PREC = 0.8   # beside one neighbour: 98% on settled places, 26 of 30 read on open ones
+BOOK_ALIKE_AUTHOR_PREC = 0.75    # the first narrator, the book's author alone before him: only a name with a third thing of his (5 of 6 read)
+BOOK_ALIKE_TOP = 5
+AUTO_SRC_FA["book_alike"] = ("در همین کتاب، میانِ همین دو راویِ همسایه (یا پس از مؤلف و پیش از راویِ بعد) تنها یک شخص آمده که این نام می‌تواند او باشد: "
+                             "نام و نامِ پدرش همان است و چیزی از نام با او ناسازگار نیست (بر جاهای تعیین‌شده ۹۹٫۵٪ درست؛ امامان و مؤلفان در این قاعده نیستند)")
+SUGG_FA["book_alike_side"] = ("در همین کتاب، کنارِ یکی از دو راویِ همسایه‌ی «{name}» تنها یک شخص آمده که این نام می‌تواند او باشد (نام و نامِ پدر همان، "
+                              "چیزی ناسازگار نیست)؛ همسایه‌ی دیگر تعیین نشده یا کنارِ او نیامده است")
+SUGG_FA["book_alike_author"] = ("«{name}» نخستین راویِ سند است و در همین کتاب، مؤلف از تنها یک شخص با این نام و پدر و یک نشانه‌ی دیگر (جدّ، نسبت یا پیشه) روایت کرده است")
+
+
+def _book_alike_links(rows, wk: dict) -> int:
+    """A full name nothing settled or suggested (several persons are like it, or the lookups found nobody): of the persons the same
+    book has settled right beside the same settled neighbours (``corpus_ctx.book_beside``; before the first narrator stands the
+    book's author), the one man the written name may be (``widefit.may_be``: his name and his father, nothing against). Beside both
+    neighbours: ``book_alike``, the middle level (also when other such men stand beside one of them only and he is there five times
+    and more). Beside one: the suggestion ``book_alike_side``; when that one is the author before the first narrator, only a name
+    with a third thing of his (``book_alike_author``). No Imam, none of the chain's authors; not a name the wiki holds a person for."""
+    people = widefit.index()[0]
+    n = 0
+    for ch, rec, places, ks in rows:
+        book = (rec or {}).get("book")
+        if not book or rec.get("corpus") != "v02":
+            continue
+        els = ch["elems"]
+        authors = {_vouch(x) for x in els if x.get("role") == "collector" or x["kind"] == "collector"}
+        for j, (e, k) in enumerate(zip(places, ks)):
+            sg = e.get("sugg")                                    # (the usage tables learn this rule's own places: the same man suggested is no bar)
+            if e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] != "name" or len(k.split()) < 3 \
+                    or (sg and not sg["rule"].startswith(("corpus_", "book_"))):
+                continue
+            if (NEW_PERSONS.get(k) or ("", "low"))[1] != "low":
+                continue                                          # the wiki holds a person made for this very name (``_new_persons``)
+            pb, nb = _beside1(places, j, -1), _beside1(places, j, +1)
+            stu, tea, by_author = _vouch(pb), _vouch(nb), False
+            if pb is None:                                        # the first narrator: the author right before him
+                at = next((i for i, x in enumerate(els) if x is e), 0)
+                before = [x for x in els[:at] if not x.get("frag")]
+                if before and all(x.get("role") == "collector" or x["kind"] == "collector" for x in before):
+                    stu, by_author = _vouch(before[-1]), True
+            if not (stu or tea):
+                continue
+            sc: Dict[str, list] = {}
+            for side, nbr in ((0, stu), (1, tea)):                # the persons after the neighbour before the place, before the one after it
+                if nbr:
+                    for pid, c in corpus_ctx.book_beside(book, nbr)[side].items():
+                        sc.setdefault(pid, [0, 0])[side] += c
+            parts = clean_parts(e.get("raw") or e["name"])
+            core = parts[0] if parts else e["name"]
+            groups: List[list] = []                               # one man both databases hold is one group: [(pid, beside prev, beside next, how)]
+            for pid, (a, b) in sorted(sc.items()):
+                if pid in _INFALLIBLE_PIDS or pid in authors or pid in (stu, tea) or (k, pid) in wk["rejected"] or (e.get("amb") and pid not in e["amb"]):
+                    continue
+                how = widefit.may_be(core, pid)
+                if not how:
+                    continue
+                g = next((g for g in groups if widefit._same(people[g[0][0]], people[pid])), None)
+                (g.append((pid, a, b, how)) if g else groups.append([(pid, a, b, how)]))
+            if not groups:
+                continue
+            if len(groups) > 1:
+                both = [g for g in groups if sum(x[1] for x in g) and sum(x[2] for x in g)]
+                if len(both) != 1 or sum(x[1] + x[2] for x in both[0]) < BOOK_ALIKE_TOP:
+                    continue
+                groups = both
+            g = groups[0]
+            a, b, how = sum(x[1] for x in g), sum(x[2] for x in g), max(x[3] for x in g)
+            pick = max(g, key=lambda x: (x[1] + x[2], x[0]))[0]
+            if sg and (not (a and b) or not (any(x[0] == sg["id"] for x in g) or (sg["id"] in people and widefit._same(people[pick], people[sg["id"]])))):
+                continue                                          # a usage table's suggestion stands, but for the man this rule finds beside both
+            if a and b:
+                e["auto"] = dict(id=pick, rule="book_alike", n=a + b, tot=a + b, src="book_alike", prec=BOOK_ALIKE_PREC)
+                e.pop("sugg", None)
+                n += 1
+            elif by_author and not b:
+                if how == 2:
+                    e["sugg"] = dict(id=pick, rule="book_alike_author", n=a, tot=a, src="book_alike", prec=BOOK_ALIKE_AUTHOR_PREC)
+            else:
+                e["sugg"] = dict(id=pick, rule="book_alike_side", n=a + b, tot=a + b, src="book_alike", prec=BOOK_ALIKE_SIDE_PREC)
     return n
 
 

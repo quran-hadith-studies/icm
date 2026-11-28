@@ -19,11 +19,13 @@ leaving the place itself out. The book's own usage is read first and the corpus-
 with the neighbours' written names (``name``, ``wpn``, ``wp``, ``wn``: a neighbour that is itself open still tells), measured leaving the book out.
 
 It also keeps, for ``identity._alike_links``, how often two settled narrators stand side by side (``pair``: the student, the teacher after
-him, in how many hadiths), the places of that rule itself left out.
+him, in how many hadiths), the places of that rule itself left out; and the same inside each book, the book's author before the first
+narrator of his chains (``bpair``, for ``identity._book_alike_links``).
 
     available() / key() / meta()
     lookup(k, p, n, book=None, author=None) -> {id, rule, n, tot, prec} | None      (p, n: settled person ids or None; "^" / "$" at the ends of a chain)
     pair(student, teacher) -> hadiths
+    book_beside(book, person) -> ({the person after him: hadiths}, {the person before him: hadiths})
 """
 from __future__ import annotations
 
@@ -140,7 +142,7 @@ def lookup(k: str, p, n, book=None, author=None, pk=None, nk=None) -> Optional[d
     return None
 
 
-PAIR_SKIP = ("alike_both",)                # the rule that reads these pairs: its own places would vouch for themselves at the next build
+PAIR_SKIP = ("alike_both", "book_alike")   # the rules that read these pairs: their own places would vouch for themselves at the next build
 
 
 def pair(student: Optional[str], teacher: Optional[str]) -> int:
@@ -153,6 +155,40 @@ def pair(student: Optional[str], teacher: Optional[str]) -> int:
     except sqlite3.Error:
         return 0                                    # a file built before the pairs were counted
     return r[0] if r else 0
+
+
+def book_beside(book: Optional[str], pid: Optional[str]) -> tuple:
+    """({person: hadiths} settled right after ``pid`` in the chains of one book of v02, {person: hadiths} settled right before him). The
+    book's author (and an author he quotes) stands before the first narrator of his chains."""
+    c = _conn()
+    if c is None or not book or not pid:
+        return {}, {}
+    memo = getattr(_local, "beside", None)
+    if memo is None or getattr(_local, "beside_p", None) != path() or len(memo) > 50_000:
+        memo = _local.beside = {}
+        _local.beside_p = path()
+    if (book, pid) not in memo:
+        try:
+            memo[(book, pid)] = (dict(c.execute("select b, n from bpair where book=? and a=?", (book, pid))),
+                                 dict(c.execute("select a, n from bpair where book=? and b=?", (book, pid))))
+        except sqlite3.Error:
+            memo[(book, pid)] = ({}, {})                # a file built before the books' pairs were counted
+    return memo[(book, pid)]
+
+
+def _book_pairs(db: sqlite3.Connection, book: dict, log) -> list:
+    """[(book, the person before, the person after, hadiths)]: two settled places side by side in a chain, collectors and narrators
+    alike (the frags between them skipped)."""
+    cnt: Dict[tuple, set] = collections.defaultdict(set)
+    last = (None, None, None)
+    rule = "rule" if "rule" in {r[1] for r in db.execute("pragma table_info(chain_narrator)")} else "null"
+    for h, aid, pid, tier, rule in db.execute(f"select hrow, aid, pid, tier, {rule} from chain_narrator where tier!='frag' order by hrow, aid, seq"):
+        cur = pid if tier in ("exact", "auto") and pid and rule not in PAIR_SKIP else None
+        if last[2] and cur and (h, aid) == last[:2] and cur != last[2] and book.get(h):
+            cnt[(book[h], last[2], cur)].add(h)
+        last = (h, aid, cur)
+    log(f"{len(cnt)} pairs inside a book")
+    return [(b, x, y, len(hs)) for (b, x, y), hs in cnt.items()]
 
 
 def _pairs(db: sqlite3.Connection, log) -> list:
@@ -394,8 +430,11 @@ def build(dst: Optional[str] = None, src: Optional[str] = None, log=print) -> di
     out = sqlite3.connect(tmp)
     out.executescript("create table ctx(h integer primary key, tier text, pid text, sup integer, tot integer) without rowid;"
                       "create table pair(a text, b text, n integer, primary key (a, b)) without rowid;"
+                      "create table bpair(book text, a text, b text, n integer, primary key (book, a, b)) without rowid;"
                       "create table meta(k text primary key, v text);")
     out.executemany("insert into pair values (?,?,?)", _pairs(db, log))
+    out.executemany("insert into bpair values (?,?,?,?)", _book_pairs(db, book, log))
+    out.execute("create index bpair_b on bpair(book, b)")
     rows = []
     for cx in cnt:
         got = predict(cx)
