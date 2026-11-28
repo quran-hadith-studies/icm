@@ -879,16 +879,18 @@ def _family(idx: dict, k: str, p: str, n: str, book=None) -> Optional[dict]:
     k3, kp, kn = _family_keys(k, p, n, book)
     a = one(k3)
     if a:
-        return dict(id=a, rule="family", n=idx[k3][a], tot=idx[k3][a], src="family")
+        return dict(id=a, rule="family", n=idx[k3][a], tot=idx[k3][a], src="family", ev=dict(by="name, the name before and the name after", key=list(k3[1:4])))
     b, c = one(kp), one(kn)
     if b is False or c is False or (b and c and b != c):
         return None
     got = b or c
     key = kp if b else kn
-    return dict(id=got, rule="family", n=idx[key][got], tot=idx[key][got], src="family") if got else None
+    return dict(id=got, rule="family", n=idx[key][got], tot=idx[key][got], src="family",
+                ev=dict(by="name and the name before" if b else "name and the name after", key=list(key[1:3]))) if got else None
 
 
-def _fuzzy_twins(ch: dict, places: List[dict], ks: List[str], rows, need: int = 3, debug: Optional[dict] = None) -> Dict[int, set]:
+def _fuzzy_twins(ch: dict, places: List[dict], ks: List[str], rows, need: int = 3, debug: Optional[dict] = None,
+                 src: Optional[dict] = None) -> Dict[int, set]:
     """place index -> {ids} the same hadith in another chain of the project that carries ids says for it, when the names are only
     *compatible*: the Wafi's «علي عن أبيه و محمد عن أحمد و العدة عن سهل» against the Kafi's chains «علي بن إبراهيم عن أبيه», «محمد بن يحيى عن
     أحمد بن محمد», «عدة من أصحابنا عن سهل بن زياد». The two are put in order (longest common subsequence): a pair matches when the
@@ -945,6 +947,8 @@ def _fuzzy_twins(ch: dict, places: List[dict], ks: List[str], rows, need: int = 
                     continue                               # «ابو», «ابيه»: not a name of one person
                 if ks[a] and ks[a] == oks[b] or nb:             # a loose match stands only next to another match (alone it is right in 62%, with one in 98%)
                     out[a].add(oplaces[b]["exact"])
+                    if src is not None:
+                        src.setdefault(a, set()).add(och["wid"])
     return out
 
 
@@ -999,7 +1003,7 @@ def _noor_twin(hid: int) -> Optional[int]:
     return hid - o if o <= hid < o + 100_000_000 else hid if hid < 600_000_000 else None
 
 
-def _twins(rec: dict, ks: List[str], limit: int = 8) -> Dict[int, set]:
+def _twins(rec: dict, ks: List[str], limit: int = 8, src: Optional[dict] = None) -> Dict[int, set]:
     """place index -> {noor ids} the same hadith in another v02 book says for it: the other book's Noor isnad (linked by Noor), aligned
     with this chain's written names in order."""
     if rec.get("corpus") != "v02":
@@ -1029,6 +1033,8 @@ def _twins(rec: dict, ks: List[str], limit: int = 8) -> Dict[int, set]:
                     for d in range(b.size):
                         if sl[b.b + d][1]:
                             out[b.a + d].add(f"noor:{sl[b.b + d][1]}")
+                            if src is not None:
+                                src.setdefault(b.a + d, set()).add(f"noor hadith {nid}")
     finally:
         c.close()
     return out
@@ -1072,8 +1078,9 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     skip = set()                                              # places whose sources disagreed
     for rounds in range(2):                                   # the second round knows the persons the first one found next to a place
         for ch, rec, places, ks in rows:
-            tw = None
-            fz = _fuzzy_twins(ch, places, ks, rows + (_twin_rows(rec) if twins and rec is not None and any(todo(e) for e in places) else [])) if rounds == 0 else {}
+            tw, tw_src, fz_src = None, {}, {}
+            fz = _fuzzy_twins(ch, places, ks, rows + (_twin_rows(rec) if twins and rec is not None and any(todo(e) for e in places) else []),
+                              src=fz_src) if rounds == 0 else {}
             for i, e in enumerate(places):
                 if not todo(e) or id(e) in skip:
                     continue
@@ -1081,14 +1088,14 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                 f = _family(fam, ks[i], p, n, (rec or {}).get("book")) if rounds == 0 else None
                 t = None
                 if rounds == 0 and rec is not None and twins:
-                    tw = _twins(rec, ks) if tw is None else tw
+                    tw = _twins(rec, ks, src=tw_src) if tw is None else tw
                     ids = tw.get(i) or set()
-                    t = dict(id=next(iter(ids)), rule="twin", n=1, tot=1, src="twin") if len(ids) == 1 else None
+                    t = dict(id=next(iter(ids)), rule="twin", n=1, tot=1, src="twin", ev=dict(copies=sorted(tw_src.get(i) or ()))) if len(ids) == 1 else None
                     if len(ids) > 1:
                         t = False
                 got = None
                 if t is None and not f and len(fz.get(i) or ()) == 1:
-                    t = dict(id=next(iter(fz[i])), rule="twin_fuzzy", n=1, tot=1, src="twin_fuzzy", prec=0.98)
+                    t = dict(id=next(iter(fz[i])), rule="twin_fuzzy", n=1, tot=1, src="twin_fuzzy", prec=0.98, ev=dict(copies=sorted(fz_src.get(i) or ())))
                 if f and t is not None and (t is False or f["id"] != t["id"]):
                     got = None                                   # the sources disagree: leave it to the user
                     skip.add(id(e))
@@ -1328,6 +1335,12 @@ try:
     TWIN_LIKE: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "twin_like.json"), encoding="utf-8"))["tags"]
 except (FileNotFoundError, KeyError, ValueError):
     TWIN_LIKE = {}
+TAG_REFS: Dict[str, Dict[str, dict]] = {}     # rule -> v02 hadith id -> {written key: the copy the person was read from} (the files' "refs")
+for _rule, _f in (("site_tag", "site_tags.json"), ("text_twin", "text_twins.json"), ("twin_like", "twin_like.json")):
+    try:
+        TAG_REFS[_rule] = json.load(open(os.path.join(os.path.dirname(__file__), "data", _f), encoding="utf-8")).get("refs") or {}
+    except (FileNotFoundError, ValueError):
+        TAG_REFS[_rule] = {}
 TEXT_TWIN_PREC = 0.98
 TWIN_LIKE_PREC = 0.97        # on places the sources tag themselves, hidden: see data/twin_like.json
 AUTO_SRC_FA["twin_like"] = ("همین حدیث (به متن) در نسخه‌ای دیگر هست که سندش شخص دارد (گراف دانش، «موسوعة الحدیث»، سندهای نور یا جاهای تعیین‌شده‌ی خودِ پیکره)؛ "
@@ -1356,6 +1369,9 @@ def _site_links(rows) -> int:
                 pid = got.get(k) or got.get(names.written_key(e.get("clean") or e["name"] or ""))
                 if pid and not e.get("exact") and not e.get("auto") and not e.get("frag") and e["kind"] in ("name", "relative"):
                     e["auto"] = dict(id=pid, rule=rule, n=1, tot=1, src=rule, prec=prec)
+                    ref = (TAG_REFS[rule].get(hid) or {}).get(k)
+                    if ref:
+                        e["auto"]["ev"] = dict(copy=ref)
                     e.pop("sugg", None)
                     n += 1
     return n
@@ -1543,6 +1559,9 @@ except (FileNotFoundError, KeyError, ValueError):
     _NEW = []
 # written name -> (the wiki person made for it, how sure: high | medium | low)
 NEW_PERSONS: Dict[str, Tuple[str, str]] = {names.written_key(a): (p["id"], p["conf"]) for p in _NEW for a in [p["name"]] + (p.get("alias") or [])}
+# written name -> how its wiki person was made (for the table's ``how``)
+NEW_MADE: Dict[str, dict] = {names.written_key(a): {x: p[x] for x in ("conf", "why", "n", "book") if p.get(x)} for p in _NEW
+                             for a in [p["name"]] + (p.get("alias") or [])}
 NEW_PERSON_PREC = {"high": 0.9, "medium": 0.75, "low": 0.5}       # not measured: how sure the person is one the databases lack
 AUTO_SRC_FA["new_person"] = ("نامِ کاملی که هیچ شخصِ همانند یا هم‌نام‌وپدری در نور و گراف دانش ندارد: شخصی که برای همین نام در ویکی راویان ساخته شده "
                              "(data/wiki_narrators_auto.json؛ اطمینانِ «نبودن در پایگاه‌ها» در یادداشتِ خودِ شخص آمده است)")

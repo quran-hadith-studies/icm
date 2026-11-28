@@ -16,11 +16,19 @@ processes, resumable) and writes the table ``chain_narrator`` into v02's ``hadit
 
 Only ``exact`` and ``auto`` are what a project uses without the user; the rest waits for a person. The slice is the project of the
 ``family`` rule (the same name beside the same neighbour in a chain with ids), so a row is a function of the corpus and the data files.
+
+``how`` (JSON) is the process that gave a place its person (or its group, or its «no narrator»): ``by`` for a sure link (Noor's own
+linked isnad, hadith.ai's link, the book catalogue, the narrator wiki), and for a rule what it counted (``n`` of ``tot``), its measured
+precision (``prec``), the settled neighbours it stood between (``before`` / ``after``), and its evidence (``ev``: the copy of the
+hadith a tag was read from, the key the project's own chains gave, the reader's note, how a wiki person was made, the outside entries).
+What each rule does is said once in the table ``chain_narrator_rule``; ``chain_narrator_added`` holds every item added by hand or made
+by a rule (wiki persons, hand readings, authors read by hand, wording) with the process that made it.
 """
 from __future__ import annotations
 
 import copy
 import functools
+import hashlib
 import json
 import os
 import sqlite3
@@ -35,7 +43,7 @@ TABLE = """
 create table chain_narrator(
   hrow integer, aid text, i integer, seq integer, src text, role text, kind text,
   name text, clean text, k text, term text,
-  pid text, tier text, rule text, score real, cand text, cand_tier text, flag text);
+  pid text, tier text, rule text, score real, cand text, cand_tier text, flag text, how text);
 """
 BATCH = 1000
 
@@ -86,6 +94,68 @@ def OPEN_WHY(e: dict, cands: list, clean: Optional[str] = None) -> str:
     return "open:no_candidate" if not cands else "open:one_candidate" if len(cands) == 1 else "open:ambiguous"
 
 
+# rules that read a written name or a data file only: the neighbours they stood between are no part of their process
+NO_CONTEXT = {"site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
+              "author_name", "author_words", "author_self", "imam_title", "imam_lineage", "prophet", "school_imam", "new_person", "new_person_low",
+              "wide_lead", "wide_lead_weak", "wide_lead_dots", "wide_like", "wide_like_weak", "wide_like_name", "clear_lead", "like_written",
+              "cited_name", "cited_source", "term_imam"}
+_EXACT_BY = {"noor_slots": "Noor's own linked isnad (the slot's narrator id)", "hadithai": "hadith.ai's link of the narrator",
+             "kg": "the KG's hand tag", "text": "a sure link of the identify stage"}
+
+
+def _how(e: dict, role: str, src: Optional[str], tier: str, rule: Optional[str], k: str, beside: tuple, c0: Optional[dict] = None) -> Optional[str]:
+    """The ``how`` of a row: the process that gave the place what the row says (see the module's doc)."""
+    from .. import identity
+    h: dict = {}
+    if tier == "exact":
+        if e.get("by") == "wiki":
+            h["by"] = "the narrator wiki approved this written name for this person"
+        elif role == "collector":
+            a = next((c.get("author") for c in e.get("cands") or [] if c.get("author")), None)
+            h["by"] = "the book's author: name and death year in the catalogue agree with exactly one person" + (f" ({a})" if a else "")
+        else:
+            h["by"] = _EXACT_BY.get(src or "", f"a sure link ({src})")
+    elif tier in ("auto", "suggested") and (e.get("auto") if tier == "auto" else e.get("sugg")):
+        a = e["auto"] if tier == "auto" else e["sugg"]
+        h = {x: a[x] for x in ("src", "n", "tot", "prec", "conf", "refs", "from", "ev") if a.get(x) not in (None, "", [], {})}
+        if rule in ("manual", "manual_unsure", "manual_place"):
+            note = identity._MANUAL.get("notes", {}).get(k)
+            h["ev"] = dict(h.get("ev") or {}, read="by hand (data/manual_names.json)", **({"note": note} if note else {}))
+        elif rule in ("new_person", "new_person_low"):
+            got = identity.NEW_MADE.get(k)
+            if got:
+                h["ev"] = dict(made="a wiki person made for this written name (data/wiki_narrators_auto.json)", **got)
+        elif rule in ("author_hand",):
+            got = identity.AUTHOR_HAND.get(k) or {}
+            h["ev"] = dict(read="by hand (data/author_hand.json)", **({"note": got["why"]} if got.get("why") else {}))
+    elif tier in ("auto", "suggested") and c0 is not None:                # a card's default: the name matching's best candidate
+        h = dict(by="counted from the narrator before (a relative, from the Imams' table or the databases' pairs)" if c0.get("derived")
+                 else "the best candidate of the name matching, clear enough to be the card's default",
+                 **{x: round(c0[x], 3) for x in ("score", "cov") if isinstance(c0.get(x), (int, float))})
+    elif tier == "anon" and e.get("group"):
+        h = dict(by="the book's own rule names the group (data/book_rules.json)", source=e["group"].get("source"))
+    elif tier == "anon" and e.get("nobody"):
+        got = identity.AUTHOR_HAND.get(k) or {}
+        h = dict(by="read by hand: no single person (data/author_hand.json)", **({"note": got["why"]} if got.get("why") else {}))
+    if not h:
+        return None
+    if tier in ("auto", "suggested") and rule not in NO_CONTEXT and any(beside):
+        h.update({x: v for x, v in zip(("before", "after"), beside) if v})
+    return json.dumps(h, ensure_ascii=False, separators=(",", ":"))
+
+
+def _beside(elems: list, j: int) -> tuple:
+    """(person, person): the nearest settled places before and after place ``j`` of a chain, frags skipped."""
+    def find(rng):
+        for x in rng:
+            o = elems[x]
+            if o.get("frag"):
+                continue
+            return o.get("exact") or (o.get("auto") or {}).get("id")
+        return None
+    return find(range(j - 1, -1, -1)), find(range(j + 1, len(elems)))
+
+
 def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
     """The table rows of one ``identity.build`` result (``book_of``: the book of each hadith, for the hand rules that hold in one book)."""
     from .. import identity, names
@@ -104,7 +174,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                 clean = parts[0] if parts else e["name"]
             cands = e.get("cands") or []
             pid = rule = cand = cand_tier = None
-            score = None
+            score = c0 = None
             if e.get("exact"):
                 tier, pid = "exact", e["exact"]
             elif e.get("auto"):
@@ -123,7 +193,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                 cd = cards.get(e.get("card") or "")
                 top = (cd or {}).get("candidates") or []
                 if cd and cd.get("default"):
-                    c0 = next((c for c in top if c["id"] == cd["default"]), top[0])
+                    c0 = next((c for c in top if c["id"] == cd["default"]), top[0])  # (its process goes into ``how``)
                     tier, pid = "suggested", cd["default"]
                     rule, score = ("derived" if c0.get("derived") else "default"), c0.get("score")
                     if c0.get("certain"):
@@ -136,8 +206,10 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                     if cands:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
             flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint") if e.get(k)) or None
-            out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, names.written_key(clean or ""),
-                        e.get("term"), pid, tier, rule, score, cand, cand_tier, flag))
+            k = names.written_key(clean or "")
+            how = _how(e, role, ch.get("source"), tier, rule, k, _beside(ch["elems"], seq) if tier in ("auto", "suggested") else (None, None), c0)
+            out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, k,
+                        e.get("term"), pid, tier, rule, score, cand, cand_tier, flag, how))
     return out
 
 
@@ -169,7 +241,7 @@ def run_shard(shard: int, nshard: int, out: str, log=print) -> None:
             log(f"shard {shard} slice {lo} failed {x!r}")
             continue
         ins = rows_of(res, hrow_of, book_of)
-        db.executemany("insert into chain_narrator values (" + ",".join("?" * 18) + ")", ins)
+        db.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", ins)
         db.execute("insert into done values (?,?,?,?)", (lo, len(recs), len(ins), time.time() - t))
         db.commit()
         log(f"shard {shard} slice {lo}: {len(recs)} hadiths, {len(ins)} places ({time.time() - t:.0f}s)")
@@ -195,12 +267,120 @@ def merge(out: str, dst: Optional[str] = None, log=print) -> dict:
     c.execute("create index main.chain_narrator_pid on chain_narrator(pid)")
     c.execute("create index main.chain_narrator_k on chain_narrator(k)")
     c.execute("create table if not exists chain_narrator_meta(k text primary key, v text)")
+    _rule_table(c)
+    _added_table(c)
     tiers = dict(c.execute("select tier, count(*) from main.chain_narrator group by 1").fetchall())
     meta = dict(built=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), identify=STAGE_VERSIONS["identify"], rows=n, tiers=tiers)
     c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in meta.items()])
     c.execute("commit")
     c.close()
     return meta
+
+
+def rule_texts() -> dict:
+    """rule -> (what it does, measured precision or tier) from the help page's table of rules (``static/help_fa.js``), the reason a
+    candidate shows (``identity.AUTO_SRC_FA`` / ``SUGG_FA``) where the help page has none."""
+    import re
+    from .. import identity
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "help_fa.js")
+    out = {}
+    for m in re.finditer(r"^\s*\['([a-z0-9_:]+)',\s*'((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)'\]", open(path, encoding="utf-8").read(), re.M):
+        out.setdefault(m.group(1), (m.group(2), m.group(3)))
+    for d, tier in ((identity.AUTO_SRC_FA, "خودکار"), (identity.SUGG_FA, "پیشنهاد")):
+        for r, t in d.items():
+            out.setdefault(r, (t, tier))
+    return out
+
+
+OPEN_TEXT = {"open:relative": "a relative («أبيه», «جده») of a narrator who is not settled, or whose relative no source gives",
+             "open:similar": "a full name several database persons are like (widefit.like); nothing told which",
+             "open:unlisted": "a full name no database person fits: a person to add",
+             "open:no_candidate": "no database person carries the name, and it is short: a person to add, or not a name",
+             "open:one_candidate": "one weak match only",
+             "open:ambiguous": "several persons carry the name; nothing in the book, the author, the corpus or the neighbours told which"}
+
+
+# the rules the help page and the reasons do not describe (a frag, an unnamed place, the names model's tiers)
+RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل», «بعض أصحابنا», «عدة من أصحابنا» without the book's rule)",
+             "wording": "no narrator: words of the isnad or of the text the parser kept as a place (data/sanad_terms.json, read by hand)",
+             "work": "no narrator: the title of a book («المحاسن», «فقه الرضا»)",
+             "frag": "no narrator: a piece the parser cut wrongly", "siglum": "no narrator: a siglum of a source (Bihar's «ل»، «ب»)",
+             "reference": "no narrator: a reference to a volume and page («الكافي 1/3/303/6»)", "date": "no narrator: a date or a number",
+             "place": "no narrator: a town or a place («بنيسابور»)", "not_a_name": "no narrator: a word no rule reads as a name («الله», a cut «أبو»)",
+             "author_group": "an author that is no single person, read by hand (data/author_hand.json): a group, two authors, unknown",
+             "ctx3_major": "the names model (icm/names.py): the written name between the same two written neighbours is this person in most of the "
+                           "databases' tagged chains (Noor's slots, the KG's tags), measured leaving each book out",
+             "next_major": "the names model: the written name before the same written neighbour is mostly this person in the databases' tagged chains",
+             "pprev": "the names model: the written name after a settled person is this person in the databases' tagged chains",
+             "pnext": "the names model: the written name before a settled person is this person in the databases' tagged chains",
+             "forefathers": "«عن آبائه»: the unspecified Imam (the forefathers)", "prophet": "the Prophet, by the words written («رسول الله»)",
+             "default": "the best candidate of the name matching, clear enough to be the card's default (a suggestion)",
+             "derived": "a relative («أبيه», «جده») counted from the narrator before, by the Imams' table or the databases' pairs"}
+
+
+def _rule_table(c: sqlite3.Connection) -> None:
+    """``chain_narrator_rule``: every rule and reason the table uses, with how many rows, the tier and what it does."""
+    texts = rule_texts()
+    c.execute("drop table if exists main.chain_narrator_rule")
+    c.execute("create table main.chain_narrator_rule(rule text, tier text, rows integer, precision real, process text, measured text, "
+              "primary key (rule, tier)) without rowid")
+    rows = []
+    for rule, tier, n, prec in c.execute("select coalesce(rule, ''), tier, count(*), max(score) from main.chain_narrator group by 1, 2"):
+        if tier == "exact":
+            txt = ("the source's own link: " + "; ".join(_EXACT_BY.values()) + "; a book's author by the catalogue; a name the narrator wiki approved", "")
+        elif rule.startswith("open:"):
+            txt = (OPEN_TEXT.get(rule, ""), "")
+        else:
+            txt = texts.get(rule) or texts.get(rule.split(":")[0]) or (RULE_TEXT.get(rule, ""), "")
+        rows.append((rule, tier, n, prec if tier in ("auto", "suggested") else None, txt[0], txt[1]))
+    c.executemany("insert into main.chain_narrator_rule values (?,?,?,?,?,?)", rows)
+
+
+def _added_table(c: sqlite3.Connection) -> None:
+    """``chain_narrator_added``: the items added by hand or made by a rule, each with the process that added it and its places now."""
+    from .. import identity
+    data = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+    load = lambda f: json.load(open(os.path.join(data, f), encoding="utf-8"))
+    c.execute("drop table if exists main.chain_narrator_added")
+    c.execute("create table main.chain_narrator_added(kind text, k text, id text, name text, process text, detail text, file text, places integer)")
+    used = dict(c.execute("select pid, count(*) from main.chain_narrator where pid like 'wiki:%' group by 1"))
+    by_k = dict(c.execute("select k, count(*) from main.chain_narrator where rule in ('manual','manual_unsure','manual_place','author_hand','author_group') "
+                          "group by 1"))
+    rows = []
+    j = lambda d: json.dumps(d, ensure_ascii=False, separators=(",", ":")) if d else None
+    for p in load("wiki_narrators_auto.json")["persons"]:
+        rows.append(("person_made_by_rule", names_key(p["name"]), p["id"], p["name"],
+                     "a full name no database person is like, in v02's undecided places: a narrator wiki person made for it (rule new_person); "
+                     "conf high / medium / low says how sure it is that the databases lack him",
+                     j({x: p[x] for x in ("conf", "why", "n", "book", "alias") if p.get(x)}), "wiki_narrators_auto.json", used.get(p["id"], 0)))
+    for p in load("wiki_narrators.json")["persons"]:
+        pid = p.get("id") or "wiki:" + hashlib.md5(("narrator:" + p["key"]).encode("utf-8")).hexdigest()[:12]   # (narwiki.authors.narrator_token)
+        rows.append(("person_added_by_hand", names_key(p["name"]), pid, p["name"], "a person added to the narrator wiki by hand (a reader found no "
+                     "database person)", j({x: p[x] for x in ("note", "alias", "key") if p.get(x)}), "wiki_narrators.json", used.get(pid, 0) if pid else None))
+    m = load("manual_names.json")
+    notes = m.get("notes") or {}
+    for k, v in m["names"].items():
+        pid = v if isinstance(v, str) else v.get("id")
+        d = dict({"note": notes[k]} if k in notes else {}, **({} if isinstance(v, str) else {x: y for x, y in v.items() if x != "id"}))
+        rows.append(("name_read_by_hand", k, pid, None, "a written name the databases left open, read by hand with its places, books and "
+                     "neighbours and put on a person (rule manual)", j(d), "manual_names.json", by_k.get(k, 0)))
+    for k, v in m.get("wording", {}).items():
+        d = dict({"note": notes[k]} if k in notes else {}, **({} if v is True else {"books": v.get("books")}))
+        rows.append(("wording_read_by_hand", k, None, None, "read by hand: no narrator (a sentence, a citation, a section label)", j(d),
+                     "manual_names.json", None))
+    for r in m.get("places") or []:
+        rows.append(("place_read_by_hand", names_key(r["name"]), r["id"], None, "a name that means this person at one place of a book's chains, "
+                     "read by hand (rule manual_place)", j({x: r[x] for x in ("books", "first", "prev", "next", "why") if r.get(x)}), "manual_names.json", None))
+    for k, v in identity.AUTHOR_HAND.items():
+        kind = "author_read_by_hand" if v.get("id") else "author_group_by_hand" if v.get("group") else "author_wording_by_hand"
+        rows.append((kind, k, v.get("id"), None, "an author the catalogue check left open, read by hand (rule author_hand; a group is nobody)",
+                     j({"note": v["why"]} if v.get("why") else None), "author_hand.json", by_k.get(k, 0)))
+    c.executemany("insert into main.chain_narrator_added values (?,?,?,?,?,?,?,?)", rows)
+
+
+def names_key(s: str) -> str:
+    from .. import names
+    return names.written_key(s or "")
 
 
 def run(shards: int = 8, dst: Optional[str] = None, log=print) -> dict:

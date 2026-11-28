@@ -486,3 +486,15 @@ def test_the_shipped_twin_like_table_is_ids_only():
         pytest.skip("no twin-like table yet")
     tags = json.load(open(p, encoding="utf-8"))["tags"]
     assert tags and all(h.isdigit() and v.split(":")[0] in ("kg", "noor", "wiki") for h, got in tags.items() for v in got.values())
+
+
+def test_the_hand_tag_files_name_the_copy_each_person_was_read_from():
+    import json, os
+    for f in ("site_tags.json", "text_twins.json", "twin_like.json"):
+        p = os.path.join(os.path.dirname(identity.__file__), "data", f)
+        if not os.path.exists(p):
+            continue
+        d = json.load(open(p, encoding="utf-8"))
+        assert all(k in d["tags"].get(h, {}) and r.split(":")[0] in ("kg", "site", "v02") for h, got in d["refs"].items() for k, r in got.items())
+        assert sum(len(v) for v in d["refs"].values()) >= 0.9 * sum(len(v) for v in d["tags"].values())
+    assert identity.TAG_REFS["twin_like"]

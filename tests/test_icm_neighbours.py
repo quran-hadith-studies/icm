@@ -1033,3 +1033,34 @@ def test_a_book_a_siglum_or_a_verb_of_meeting_before_a_name_and_a_broken_first_w
     assert identity.clean_parts("كنز الكراجكي") == [norm("الكراجكي")] and identity.clean_parts("كنز العمال") == [norm("كنز العمال")]
     assert identity.clean_parts("الرحمن الخثعمي") == [norm("الرحمن الخثعمي")]                         # mended only before «بن»
     assert identity.not_a_narrator("صلاة المكروب") == "wording" and identity.not_a_narrator("اجتمع بنو عبد المطلب") == "wording"
+
+
+def test_every_settled_place_of_the_table_keeps_the_process_that_settled_it(monkeypatch):
+    import json as _j, sqlite3
+    from icm.build import chain_narrators as cn
+    monkeypatch.setitem(identity._MANUAL, "notes", {"ابو سعيد المكاري": "the reader's note"})
+    el = lambda i, name, **more: dict(dict(i=i, name=name, clean=name, kind="name", term=None, cands=[]), **more)
+    a = el(0, "سهل", exact="noor:2921")
+    b = el(1, "محمد بن علي", auto=dict(id="noor:5486", rule="twin_like", n=1, tot=1, src="twin_like", prec=0.97, ev=dict(copy="kg:5 X #3")))
+    c = el(2, "ابو سعيد المكاري", auto=dict(id="noor:7", rule="manual", n=1, tot=1, src="manual", prec=0.97))
+    d = el(3, "الحسن بن علي", sugg=dict(id="noor:1169", rule="book_alike_side", n=2, tot=2, src="book_alike", prec=0.8))
+    f = el(4, "قال", frag="wording")
+    g = el(5, "زراره", exact="noor:2618")
+    ch = dict(wid="w", aid="a", source="noor_slots", elems=[a, b, c, d, f, g])
+    rows = cn.rows_of(dict(cards={}, chains=[ch]), {"w": 1})
+    how = [_j.loads(r[18]) if r[18] else None for r in rows]
+    assert len(rows[0]) == 19 and how[0] == {"by": cn._EXACT_BY["noor_slots"]}
+    assert how[1] == dict(src="twin_like", n=1, tot=1, prec=0.97, ev=dict(copy="kg:5 X #3"))          # a data file's rule: no neighbours
+    assert how[2]["ev"] == dict(read="by hand (data/manual_names.json)", note="the reader's note")
+    assert how[3]["before"] == "noor:7" and how[3]["after"] == "noor:2618" and how[3]["n"] == 2    # the frag skipped
+    assert how[4] is None
+    db = sqlite3.connect(":memory:")
+    db.execute(cn.TABLE.replace("create table chain_narrator", "create table main.chain_narrator"))
+    db.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", rows)
+    cn._rule_table(db)
+    cn._added_table(db)
+    got = {r[0]: r[1:] for r in db.execute("select rule, tier, rows, process from chain_narrator_rule")}
+    assert got["twin_like"][:2] == ("auto", 1) and got["twin_like"][2] and got["book_alike_side"][0] == "suggested" and got[""][0] == "exact"
+    kinds = dict(db.execute("select kind, count(*) from chain_narrator_added group by 1"))
+    assert kinds["person_made_by_rule"] > 1000 and kinds["name_read_by_hand"] > 1000 and kinds["author_read_by_hand"] and kinds["person_added_by_hand"]
+    assert db.execute("select count(*) from chain_narrator_added where kind='name_read_by_hand' and detail like '%note%'").fetchone()[0] > 1000
