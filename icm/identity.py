@@ -691,6 +691,17 @@ def _collector(e: dict, trad: str) -> None:
     """The book's author. When ``icm.authors`` is sure who he is (name and death year agree with exactly one person, or a person read
     it so by hand) he is exact; a hand link marked ``unsure`` is the middle level (``author_unsure``); otherwise the name-matched
     candidates stay, except persons whose recorded death is years from the book author's."""
+    hand = AUTHOR_HAND.get(names.written_key(e["name"] or ""))
+    if hand:                            # the author places the catalogue check leaves open, read by hand (data/author_hand.json)
+        e["cands"] = []
+        if hand.get("id"):
+            e["auto"] = dict(id=hand["id"], rule="author_hand", n=1, tot=1, src="author_hand", prec=AUTHOR_UNSURE_PREC)
+            _auto_candidate(e)
+        elif hand.get("group"):
+            e["nobody"] = "author_group"
+        elif hand.get("wording"):
+            e["frag"] = "wording"
+        return
     got = authors.lookup(e["raw"], e.get("death")) or authors.lookup(e["name"], e.get("death"))
     if got and got.get("unsure"):       # linked by hand by a reader who was not sure: the middle level (used, and waiting for approval)
         ids = sorted(got["ids"], key=lambda i: not i.startswith("noor:" if trad == "shia" else "kg:"))
@@ -773,6 +784,12 @@ AUTO_SRC_FA["imams"] = "پدرِ امام، از جدول امامان"
 AUTO_SRC_FA["author_unsure"] = ("گردآورنده‌ی کتاب با دست به این شخص رسانده شده، ولی با تردید: نام در فهرست کتاب‌ها کوتاه است یا سال وفاتش با پایگاه "
                                 "نمی‌خواند یا پایگاه سال وفات ندارد (data/author_overrides.json، «unsure»)")
 AUTO_SRC_FA["father"] = "پدرِ راوی پیشین: نامِ پدر در نام او و بیشترین بار استادِ او در سندهای پایگاه (با فاصله‌ی روشن از نامزد بعدی)"
+try:
+    AUTHOR_HAND: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "author_hand.json"), encoding="utf-8"))["authors"]
+except (FileNotFoundError, KeyError, ValueError):
+    AUTHOR_HAND = {}
+AUTO_SRC_FA["author_hand"] = ("گردآورنده‌ای که فهرستِ کتاب‌ها می‌نویسد با دست خوانده شده است (data/author_hand.json): امامی که کتاب به نامِ او یا منسوب به اوست، "
+                              "یا نویسنده‌ای که با نامِ کوتاه آمده")
 AUTHOR_UNSURE_PREC = 0.9            # not measured: a hand link the reader marked as not sure (data/author_overrides.json «unsure»)
 AUTHOR_WORDS_PREC = 0.94            # measured 107 of 113 (94.7%) with the death years ignored: with them it is better, this is the lower bound
 AUTHOR_NAME_PREC = 0.97             # measured: name only (death years ignored) gave the same person as name + death year in 110 of 110 authors (95% lower bound 97%)
@@ -1040,7 +1057,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
             if i and not e.get("exact") and e["kind"] == "name":
                 e["exact"], e["by"] = i, "wiki"
                 e["cands"] = [dict(id=i, label=_label(i), score=9.0, cov=1.0, exact=True, tier="exact", reason="تأییدشده در ویکی راویان")]
-    n_auto = _author_again(rows) + _school_imams(rows) + _manual_names(rows)
+    n_auto = _site_links(rows) + _author_again(rows) + _school_imams(rows) + _manual_names(rows)
     fam = _family_index([(pl, ks, (rec or {}).get("book")) for _, rec, pl, ks in rows])
     gs = {db: (names._getter(db), names.cfg(db)) for db in ("noor", "kg")} if names.available() else {}
     todo = lambda e: not e.get("exact") and e["kind"] == "name" and not e.get("auto")
@@ -1106,6 +1123,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     n_auto += _wide_like_links(rows, wk)                        # … and the one person it is like, when nobody fits it word for word
     n_auto += _alike_links(rows, wk)                            # … or, when several are like it, the one next to both neighbours
     _source_links(rows)                                       # … or the one a biographical dictionary outside the databases names beside them
+    n_auto += _first_father_links(rows)                         # «ومنه، عن أبيه عن سعد» in a late compilation: whose father, by the teacher after him
     n_auto += _neighbour_links(rows, trad, wk)
     n_auto += _new_persons(rows)                                # a full name no database has anyone like: the person made for it in the wiki
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
@@ -1292,6 +1310,44 @@ AUTO_SRC_FA["alike_both"] = ("چند شخص در دو پایگاه به این �
 SUGG_FA["alike_both_top"] = ("«{name}» به چند شخص می‌ماند؛ تنها یکی از آن‌ها کنارِ هر دو راویِ همسایه آمده، ولی شخصِ دیگری هم کنارِ یکی از آن دو هست")
 SUGG_FA["alike_one_side"] = ("«{name}» به چند شخص می‌ماند؛ یکی از آن‌ها دست‌کم ده بار بیشتر از دیگران کنارِ یکی از راویانِ همسایه آمده است "
                              "(راویِ دیگر تعیین نشده یا کنارِ هیچ‌کدام نیست؛ بر جاهای باز حدودِ نیمی درست)")
+
+
+try:
+    # v02 hadith id -> {written name: KG person}: the narrators hadith.islam-db.com tags in the same hadith (books the KG itself lacks)
+    SITE_TAGS: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "site_tags.json"), encoding="utf-8"))["tags"]
+except (FileNotFoundError, KeyError, ValueError):
+    SITE_TAGS = {}
+try:
+    # the same from the KG's own tagged hadiths, found by their text (the twins the opening words miss)
+    TEXT_TWINS: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "text_twins.json"), encoding="utf-8"))["tags"]
+except (FileNotFoundError, KeyError, ValueError):
+    TEXT_TWINS = {}
+TEXT_TWIN_PREC = 0.98
+AUTO_SRC_FA["text_twin"] = ("همین حدیث (به متن) در کتابی از گراف دانش هست که سندش با دست پیوند خورده، و آن‌جا همین نام همین شخص است (data/text_twins.json)؛ "
+                            "نامِ کوتاه یا خویشاوند فقط وقتی که همسایه‌اش هم در آن سند به همین صورت نوشته شده باشد")
+SITE_TAG_PREC = 0.99         # where the table had settled the place itself (middle level), the tag is the same man in 99 of 100 (the same man in the other database counted)
+AUTO_SRC_FA["site_tag"] = ("در همین حدیث در «موسوعة الحدیث» (hadith.islam-db.com؛ داده‌ی «جوامع الکلم» که گراف دانش از آن است، برای کتاب‌هایی که "
+                           "گراف دانش ندارد) همین نام با دست به این شخص پیوند خورده است (data/site_tags.json)")
+
+
+def _site_links(rows) -> int:
+    """A place whose written name is tagged by hand in the same hadith elsewhere: on the hadith site, for the books the KG lacks
+    (``data/site_tags.json``: its narrator ids are the KG's; ``site_tag``), or in a KG book the text of the hadith finds
+    (``data/text_twins.json``; ``text_twin``). That person, the middle level. Before every other rule, so the neighbours can lean on it."""
+    n = 0
+    for ch, rec, places, ks in rows:
+        hid = str(rec["hid"]) if rec and rec.get("corpus") == "v02" else None
+        for table, rule, prec in ((SITE_TAGS, "site_tag", SITE_TAG_PREC), (TEXT_TWINS, "text_twin", TEXT_TWIN_PREC)):
+            got = table.get(hid) if hid else None
+            if not got:
+                continue
+            for e, k in zip(places, ks):
+                pid = got.get(k) or got.get(names.written_key(e.get("clean") or e["name"] or ""))
+                if pid and not e.get("exact") and not e.get("auto") and not e.get("frag") and e["kind"] in ("name", "relative"):
+                    e["auto"] = dict(id=pid, rule=rule, n=1, tot=1, src=rule, prec=prec)
+                    e.pop("sugg", None)
+                    n += 1
+    return n
 
 
 def _alike_links(rows, wk: dict) -> int:
@@ -2124,6 +2180,51 @@ def _father_of(pid: Optional[str]) -> Optional[str]:
             return _NOOR_OF_KEY.get(FATHER.get(key) or "")
     link, hint = neighbours.father_rule(pid)
     return (link or hint or {}).get("id") or _father_by_name(pid)
+
+
+# The fathers a quoted source opens its isnad with («حدثنا أبي», «أبي عن سعد», «عن أبيه عن ابن أبي عمير»): of al-Saduq, of Ali b. Ibrahim,
+# of al-Barqi. A late compilation quotes such isnads without their son (Bihar's «ومنه، عن أبيه», a tafsir's «حدثنا أبي رحمه الله»).
+FIRST_FATHERS = ("noor:25744", "noor:203", "noor:5282")
+FIRST_FATHER_PREC = 0.96      # on the table's settled first-place fathers with a settled teacher after: 2,686 of 2,809 (of the 123, 74 are the table's own misreadings)
+FIRST_FATHER_MIN, FIRST_FATHER_RATIO, FIRST_FATHER_LATE = 10, 20, 450
+AUTO_SRC_FA["father_by_teacher"] = ("«أبي / عن أبيه» در آغازِ سندی که کتابی متأخر از منبعی نقل کرده و پسر را ننوشته است: از پدرِ صدوق، پدرِ علی بن ابراهیم "
+                                    "و پدرِ برقی، آن که راویِ پس از او در سندهای پایگاه استادِ اوست و بیست برابرِ دو تنِ دیگر")
+
+
+def _first_father_links(rows) -> int:
+    """«أبي» / «أبيه» as the first narrator of a chain: the son is the author the place stands after. When that author is a person the
+    databases know the father of (the quoted author Wasa'il names before the isnad: «أحمد بن محمد بن عيسى في نوادره عن أبيه»), his
+    father (``father_of_prev``). In a compilation written after the sources it quotes (its author died after 450, or the catalogue
+    gives no year) the son is the quoted source's author, whom the place does not name: of the three fathers such sources open with
+    (``FIRST_FATHERS``), the one the settled narrator after the place is a teacher of in the databases' pairs, when the others have a
+    twentieth of his count at most: ``father_by_teacher``. Both the middle level."""
+    n = 0
+    for ch, _, places, ks in rows:
+        e = next((x for x in places if not x.get("frag")), None)                 # the first narrator place of the chain
+        if e is None or e["kind"] != "relative" or RELATION.get(e["name"]) != "father" or e.get("exact") or e.get("auto"):
+            continue
+        els = ch["elems"]
+        at = next((j for j, x in enumerate(els) if x is e), None)
+        before = [x for x in els[:at or 0] if not x.get("frag")]
+        if any(not (x.get("role") == "collector" or x["kind"] == "collector") for x in before):
+            continue                                                              # a narrator the place list left out stands before it
+        if len(before) >= 2:                                                      # a quoted author after the book's own: his father
+            fid = _father_of(_vouch(before[-1]))
+            if fid:
+                e["auto"] = dict(id=fid, rule="father_of_prev", n=0, tot=0, src="father", prec=0.97)
+                e.pop("sugg", None)
+                n += 1
+            continue
+        if before and before[0].get("death") and int(before[0]["death"]) <= FIRST_FATHER_LATE:
+            continue                                                              # an early author's own «حدثنا أبي»: the rules for his father
+        nxt = _vouch(_beside1(places, places.index(e), +1))
+        if nxt:
+            sc = sorted(((neighbours.around(f)[0].get(nxt, 0), f) for f in FIRST_FATHERS), reverse=True)
+            if sc[0][0] >= FIRST_FATHER_MIN and sc[0][0] >= FIRST_FATHER_RATIO * max(1, sc[1][0]):
+                e["auto"] = dict(id=sc[0][1], rule="father_by_teacher", n=sc[0][0], tot=sc[0][0] + sc[1][0], src="father_by_teacher", prec=FIRST_FATHER_PREC)
+                e.pop("sugg", None)
+                n += 1
+    return n
 
 
 def _neighbour_links(rows, trad: Dict[str, str], wk: dict) -> int:

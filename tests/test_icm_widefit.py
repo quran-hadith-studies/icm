@@ -323,3 +323,69 @@ def test_the_shipped_source_links_are_ids_only():
     links = json.load(open(p, encoding="utf-8"))["links"]
     assert links and all(s.split("|")[0] in ("student", "teacher") and v[0].split(":")[0] in ("kg", "noor") and v[1]
                          for got in links.values() for s, v in got.items())
+
+
+def test_an_author_the_catalogue_check_leaves_open_is_read_by_hand(monkeypatch):
+    monkeypatch.setattr(identity, "AUTHOR_HAND", {"امام هشتم علي بن موسي": {"id": "noor:4231"}, "كروهي از نويسندكان": {"group": True}, "نقله": {"wording": True}})
+
+    def run(name):
+        e = dict(name=name, raw=name, kind="collector", role="collector", cands=[])
+        identity._collector(e, "shia")
+        return e
+    assert run("امام هشتم علی بن موسی ‌(ع)")["auto"]["id"] == "noor:4231" and run("امام هشتم علی بن موسی ‌(ع)")["auto"]["rule"] == "author_hand"
+    assert run("گروهی از نویسندگان")["nobody"] == "author_group" and run("نقله")["frag"] == "wording"
+    assert "author_hand" in identity.AUTO_SRC_FA
+
+
+def test_the_shipped_author_hand_table_names_persons_groups_or_wording():
+    assert identity.AUTHOR_HAND and all(("id" in v) + bool(v.get("group")) + bool(v.get("wording")) == 1 for v in identity.AUTHOR_HAND.values())
+    assert all(v["id"].split(":")[0] in ("noor", "kg", "wiki") for v in identity.AUTHOR_HAND.values() if "id" in v)
+
+
+def test_a_father_at_the_head_of_a_quoted_isnad_is_the_one_whose_teacher_follows(monkeypatch):
+    saduq_f, ibrahim, barqi_f = identity.FIRST_FATHERS
+    pairs = {saduq_f: {"noor:1": 500, "noor:3": 40}, ibrahim: {"noor:2": 300, "noor:3": 30}, barqi_f: {"noor:2": 4}}
+    monkeypatch.setattr(identity.neighbours, "around", lambda pid: (pairs.get(pid, {}), {}))
+
+    def run(nxt, death=1111, first=None):
+        col = dict(_place("مجلسی"), kind="collector", role="collector", death=death)
+        f = dict(_place("ابیه"), kind="relative")
+        places = ([first] if first else []) + [f, dict(_place("سعد"), exact=nxt)]            # the place list leaves the author out
+        return identity._first_father_links([(dict(wid="w", elems=[col] + places), None, places, [""] * len(places))]), f
+    n, f = run("noor:1")
+    assert n == 1 and f["auto"]["id"] == saduq_f and f["auto"]["rule"] == "father_by_teacher"
+    assert run("noor:2")[1]["auto"]["id"] == ibrahim                          # 300 against 4
+    assert run("noor:3")[0] == 0                                              # a teacher of two of them: left open
+    assert run("noor:1", death=381)[0] == 0                                   # the author's own «حدثنا أبي» is his own father's
+    assert run("noor:1", first=dict(_place("محمد بن عبد الله")))[0] == 0      # a son stands before it: his father, not a quoted author's
+    monkeypatch.setattr(identity, "_father_of", lambda pid: "noor:77" if pid == "noor:660" else None)
+    col, quoted, f = dict(_place("حر عاملی"), kind="collector", role="collector", death=1104), dict(_place("أحمد بن محمد بن عيسى"), kind="collector", role="collector", exact="noor:660"), dict(_place("ابیه"), kind="relative")
+    places = [f, dict(_place("سعد"), exact="noor:1")]
+    assert identity._first_father_links([(dict(wid="w", elems=[col, quoted] + places), None, places, ["", ""])]) == 1
+    assert f["auto"]["id"] == "noor:77" and f["auto"]["rule"] == "father_of_prev"     # the quoted author's own father, not the three
+
+
+def test_a_father_the_sons_line_names_by_his_known_by_name():
+    people, post = widefit.make_index([
+        widefit.kg_person(1, "عبد الله بن بريدة بن الحصيب بن عبد الله بن الحارث", "عبد الله بن بريدة الأسلمي"),
+        widefit.kg_person(2, "عامر بن الحصيب بن عبد الله بن الحارث بن الأعرج", "بريدة بن الحصيب الأسلمي"),
+        widefit.kg_person(3, "عامر بن الحصيب بن مالك", "عامر الليثي")])
+    line = people["kg:1"]["L"][1:]
+    assert widefit._father_known("kg:1", line, people, post) == ("kg:2", True)
+    assert widefit._father_known("kg:1", line[:2], people, post) is None      # the father's name and one more: too little
+
+
+def test_a_name_tagged_by_hand_in_the_same_hadith_elsewhere(monkeypatch):
+    monkeypatch.setattr(identity, "SITE_TAGS", {"77": {"سفيان": "kg:3443"}})
+    monkeypatch.setattr(identity, "TEXT_TWINS", {"77": {"سفيان": "kg:1", "وكيع": "kg:8280"}, "78": {"وكيع": "kg:8280"}})
+
+    def run(hid, corpus="v02", **more):
+        a, b = dict(_place("وكيع")), dict(_place("سفيان"), **more)
+        places = [a, b]
+        n = identity._site_links([(dict(wid="w", elems=places), dict(corpus=corpus, hid=hid), places, ["وكيع", "سفيان"])])
+        return n, a, b
+    n, a, b = run(77)
+    assert n == 2 and b["auto"]["id"] == "kg:3443" and b["auto"]["rule"] == "site_tag"       # the site's tag before the KG twin's
+    assert a["auto"] == dict(id="kg:8280", rule="text_twin", n=1, tot=1, src="text_twin", prec=identity.TEXT_TWIN_PREC)
+    assert run(77, exact="kg:5")[2].get("auto") is None and run(79)[0] == 0 and run(77, corpus="kg")[0] == 0
+    assert {"site_tag", "text_twin"} <= set(identity.AUTO_SRC_FA)

@@ -1,0 +1,135 @@
+{
+ "_comment": "The author places the catalogue's author check and the wiki's author maker leave open, read by hand (49 names, 5,506 places of v02's table). Key: the written key of the author as the catalogue writes him (names.written_key). `id`: the person (an Imam the catalogue names as the author of a book, also of one attributed to him; an author under a short name), rule author_hand, the middle level. `group`: not one person (a group of authors, two authors of one volume, an unknown author): nobody to look for, the place counts as unnamed (author_group). `wording`: a word of the text taken for an author.",
+ "authors": {
+  "امام هشتم علي بن موسي": {
+   "id": "noor:4231",
+   "why": "صحيفة الرضا / طب الرضا / فقه الرضا: the catalogue names the Imam"
+  },
+  "المنسوب لامام الرضا": {
+   "id": "noor:4231",
+   "why": "attributed to him"
+  },
+  "خطب الامام علي": {
+   "id": "noor:3902",
+   "why": "Nahj al-Balagha: the catalogue names the Imam, not al-Radi who collected it"
+  },
+  "المنسوب للامام الحسين": {
+   "id": "noor:1341",
+   "why": "attributed to him (collected by M. A. al-Hilw)"
+  },
+  "الامام زين العابدين": {
+   "id": "noor:4013",
+   "why": "al-Sahifa al-Sajjadiyya, Risalat al-Huquq"
+  },
+  "امام جهارم علي بن حسين": {
+   "id": "noor:4013",
+   "why": "the same in Persian"
+  },
+  "امام يازدهم حسن بن علي": {
+   "id": "noor:1132",
+   "why": "the Tafsir attributed to al-Askari"
+  },
+  "المنسوب الي الامام العسكري": {
+   "id": "noor:1132",
+   "why": "attributed to him"
+  },
+  "امام ششم جعفر بن محمد": {
+   "id": "noor:2107",
+   "why": "Misbah al-Shari'a and the like"
+  },
+  "المنسوب للامام الصادق": {
+   "id": "noor:2107",
+   "why": "attributed to him"
+  },
+  "الامام يحيي بن الحسين": {
+   "id": "kg:61360",
+   "why": "al-Hadi ila al-Haqq Yahya b. al-Husayn (d. 298)"
+  },
+  "احمد بن محمد بن عيسي": {
+   "id": "noor:660",
+   "why": "al-Ash'ari, whose Nawadir Wasa'il cites"
+  },
+  "محمد بن يعقوب": {
+   "id": "noor:5717",
+   "why": "al-Kulayni"
+  },
+  "الكليني": {
+   "id": "noor:5717",
+   "why": "al-Kulayni"
+  },
+  "جعفر بن محمد بن قولويه": {
+   "id": "noor:2137",
+   "why": "Ibn Qulawayh"
+  },
+  "نبيط بن شريط الاشجعي": {
+   "id": "kg:7870",
+   "why": "the Companion whose nuskha it is"
+  },
+  "ضياءالدين محمودي": {
+   "id": "wiki:a28a572e641c",
+   "why": "the editor of al-Usul al-sitta 'ashar (Dar al-Hadith): a wiki person (wiki_narrators.json)"
+  },
+  "تحقيق ضياء الدين المحمودي": {
+   "id": "wiki:a28a572e641c",
+   "why": "the same"
+  },
+  "سعيد بن علي بن وهف القحطاني": {
+   "id": "wiki:329a61174a97",
+   "why": "d. 1440: a wiki person (wiki_narrators.json)"
+  },
+  "كروهي از نويسندكان": {
+   "group": true
+  },
+  "جمعي از نويسندكان": {
+   "group": true
+  },
+  "جمعي از علماء شيعه": {
+   "group": true
+  },
+  "نخبه من الرواه": {
+   "group": true
+  },
+  "من قدماء المحدثين": {
+   "group": true
+  },
+  "روايه كبار المحدثين والمورخين": {
+   "group": true
+  },
+  "جماعه من العلماء": {
+   "group": true
+  },
+  "مجموعه مولفين": {
+   "group": true
+  },
+  "اخوان الصفاء": {
+   "group": true
+  },
+  "شارح ناشناخته قرن": {
+   "group": true
+  },
+  "ابو العباس الاصم محمد بن يعقوب بن يوسف النيسابوري ه اسماعيل الصفار اسماعيل بن محمد بن اسماعيل البغدادي ه": {
+   "group": true,
+   "why": "two authors of one volume"
+  },
+  "الحسين بن بسطام بن سابور عبد الله بن بسطام بن سابور": {
+   "group": true,
+   "why": "the two sons of Bistam, Tibb al-A'imma"
+  },
+  "الشيخ الطوسي المحقق الحلي": {
+   "group": true,
+   "why": "al-Nihaya with its Nukat: two authors"
+  },
+  "نقله": {
+   "wording": true
+  },
+  "زاد": {
+   "wording": true
+  },
+  "اورده": {
+   "wording": true
+  },
+  "صدره": {
+   "wording": true
+  }
+ }
+}

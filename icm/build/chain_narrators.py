@@ -109,6 +109,8 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                 tier, pid = "exact", e["exact"]
             elif e.get("auto"):
                 tier, pid, rule, score = "auto", e["auto"]["id"], e["auto"]["rule"], e["auto"].get("prec")
+            elif e.get("nobody"):                                        # an author that is not one person (data/author_hand.json)
+                tier, rule = "anon", e["nobody"]
             elif e["kind"] == "anon":
                 tier = "anon"
                 if e.get("group"):                                       # a book's own rule names the group (data/book_rules.json)

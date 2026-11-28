@@ -263,12 +263,35 @@ def father(pid: str) -> Optional[Tuple[str, bool]]:
     fits = [p for p in (people[i] for i in post.get(line[0], set()) & post.get(line[1], set()))
             if p["db"] == "kg" and p["id"] != pid and common(p) == min(len(p["L"]), len(line)) >= 2]
     if not fits:
-        return None
+        return _father_known(pid, line, people, post)
     fits.sort(key=lambda p: (-common(p), -len(p["L"]), p["id"]))
     best = fits[0]
     if any(p["L"] != best["L"][:len(p["L"])] and best["L"] != p["L"][:len(best["L"])] for p in fits[1:]):
         return None
     return best["id"], common(best) >= 3
+
+
+def _father_known(pid: str, line: List[str], people: dict, post: dict) -> Optional[Tuple[str, bool]]:
+    """The father the son's line names by what he is known by («عبد الله بن بريدة بن الحصيب بن عبد الله …»: the KG holds Burayda as
+    «عامر بن الحصيب بن عبد الله …», known as «بريدة بن الحصيب»; «عمر بن أبي سلمة بن عبد الرحمن بن عوف»: Abu Salama is «عبد الله بن
+    عبد الرحمن بن عوف»): the one KG person whose known-by name or kunya opens with the father's name and whose own line then goes on as
+    the son's does, in two names at least."""
+    if len(line) < 3:
+        return None
+    fits = []
+    for i in post.get(line[1], set()) & post.get(line[2], set()):
+        p = people[i]
+        if p["db"] != "kg" or i == pid or len(p["L"]) < 3 or p["L"][0] == line[0]:
+            continue
+        if not ((p["F"] and p["F"][0] and p["F"][0][0] == line[0]) or line[0] in p["KU"]):
+            continue
+        rest, mine = p["L"][1:], line[1:]
+        n = 0
+        while n < min(len(rest), len(mine)) and rest[n] == mine[n]:
+            n += 1
+        if n == min(len(rest), len(mine)) and n >= 2:
+            fits.append(p)
+    return (fits[0]["id"], True) if len(fits) == 1 else None
 
 
 # ---- a name like a person's: what ``lead`` asks for, loosened ---------------------------------------------------------------------
