@@ -1063,7 +1063,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
             if i and not e.get("exact") and e["kind"] == "name":
                 e["exact"], e["by"] = i, "wiki"
                 e["cands"] = [dict(id=i, label=_label(i), score=9.0, cov=1.0, exact=True, tier="exact", reason="تأییدشده در ویکی راویان")]
-    n_auto = _site_links(rows) + _author_again(rows) + _school_imams(rows) + _manual_names(rows)
+    n_auto = _gpt_places(rows) + _site_links(rows) + _author_again(rows) + _school_imams(rows) + _manual_names(rows)
     fam = _family_index([(pl, ks, (rec or {}).get("book")) for _, rec, pl, ks in rows])
     gs = {db: (names._getter(db), names.cfg(db)) for db in ("noor", "kg")} if names.available() else {}
     todo = lambda e: not e.get("exact") and e["kind"] == "name" and not e.get("auto")
@@ -1351,6 +1351,50 @@ AUTO_SRC_FA["text_twin"] = ("همین حدیث (به متن) در کتابی ا�
 SITE_TAG_PREC = 0.99         # where the table had settled the place itself (middle level), the tag is the same man in 99 of 100 (the same man in the other database counted)
 AUTO_SRC_FA["site_tag"] = ("در همین حدیث در «موسوعة الحدیث» (hadith.islam-db.com؛ داده‌ی «جوامع الکلم» که گراف دانش از آن است، برای کتاب‌هایی که "
                            "گراف دانش ندارد) همین نام با دست به این شخص پیوند خورده است (data/site_tags.json)")
+
+
+try:
+    # chain -> {place number: [written key, use, person, record number]}: the open places a researcher read in ChatGPT (build/gpt_research.py)
+    GPT_PLACES: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "gpt_research.json"), encoding="utf-8"))["places"]
+except (FileNotFoundError, KeyError, ValueError):
+    GPT_PLACES = {}
+GPT_PREC = 0.95              # not measured: 34 of 34 read by hand (the riskiest: not our candidate, beside neither settled neighbour)
+GPT_UNSURE_PREC = 0.8
+AUTO_SRC_FA["gpt_research"] = ("این جای سند را پژوهشگری در ChatGPT تک‌به‌تک خوانده است (متنِ حدیث، چاپ‌های دیگرِ کتاب، کتاب‌های رجال، نقل‌های همانند) "
+                               "و این شخص را با منبع یافته است (data/gpt_research.json؛ شرح و منابع در جدولِ chain_narrator_research)")
+AUTO_SRC_FA["gpt_cited"] = ("همان پژوهش؛ ولی این‌جا نامِ نویسنده‌ی کتابی است که نقل شده («رواه مسلم»، «أحمد في مسنده»)، نه شنیدن از او: "
+                            "شخص همین است، ولی با راویِ کنارش جفتِ استاد و شاگرد شمرده نمی‌شود")
+SUGG_FA["gpt_research_unsure"] = ("پژوهشگر در ChatGPT این شخص را پیشنهاد کرده، ولی گمانی است، یا خودش آن را نگه داشته (جای نشانه در متن روشن نبود)، "
+                                  "یا جا باید با جای دیگری یکی شود (data/gpt_research.json)")
+
+
+def _gpt_places(rows) -> int:
+    """The open places a researcher read in ChatGPT (``data/gpt_research.json``), each by its chain and place number and only while the
+    written name there is the one read: ``auto`` / ``cited`` give the person (rules ``gpt_research`` / ``gpt_cited``, the middle level),
+    ``sugg`` a suggestion (``gpt_research_unsure``), ``wording`` no narrator (frag ``gpt_wording``). First of all the rules: a reading of
+    the place itself."""
+    n = 0
+    for ch, _, places, ks in rows:
+        got = GPT_PLACES.get(ch.get("aid") or "")
+        if not got:
+            continue
+        seq = {id(x): j for j, x in enumerate(ch["elems"])}            # the list's place number is the element's position, not its ``i``
+        for e, k in zip(places, ks):
+            r = got.get(str(seq.get(id(e))))
+            if not r or r[0] not in (k, names.written_key(e.get("clean") or e["name"] or "")) \
+                    or e.get("exact") or e.get("auto") or e.get("frag") or e["kind"] not in ("name", "relative"):
+                continue
+            ev = dict(research=f"hadi:{r[3]}")
+            if r[1] == "wording":
+                e["frag"], e["cands"] = "gpt_wording", []
+                e.pop("sugg", None)
+            elif r[1] == "sugg":
+                e["sugg"] = dict(id=r[2], rule="gpt_research_unsure", src="gpt_research", prec=GPT_UNSURE_PREC, ev=ev)
+            else:
+                e["auto"] = dict(id=r[2], rule="gpt_cited" if r[1] == "cited" else "gpt_research", n=1, tot=1, src="gpt_research", prec=GPT_PREC, ev=ev)
+                e.pop("sugg", None)
+                n += 1
+    return n
 
 
 def _site_links(rows) -> int:

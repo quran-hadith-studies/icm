@@ -142,7 +142,8 @@ def lookup(k: str, p, n, book=None, author=None, pk=None, nk=None) -> Optional[d
     return None
 
 
-PAIR_SKIP = ("alike_both", "book_alike")   # the rules that read these pairs: their own places would vouch for themselves at the next build
+PAIR_SKIP = ("alike_both", "book_alike",   # the rules that read these pairs: their own places would vouch for themselves at the next build
+             "gpt_cited")                  # a cited book's author: no teacher of the narrator beside him
 
 
 def pair(student: Optional[str], teacher: Optional[str]) -> int:

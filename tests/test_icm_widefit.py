@@ -498,3 +498,42 @@ def test_the_hand_tag_files_name_the_copy_each_person_was_read_from():
         assert all(k in d["tags"].get(h, {}) and r.split(":")[0] in ("kg", "site", "v02") for h, got in d["refs"].items() for k, r in got.items())
         assert sum(len(v) for v in d["refs"].values()) >= 0.9 * sum(len(v) for v in d["tags"].values())
     assert identity.TAG_REFS["twin_like"]
+
+
+def test_a_place_the_researcher_read_is_found_by_its_chain_and_place_and_written_name(monkeypatch):
+    monkeypatch.setattr(identity, "GPT_PLACES", {"v02:9#t": {"1": ["ابيه", "auto", "noor:203", 7], "2": ["احمد", "cited", "kg:488", 8],
+                                                             "3": ["محمد", "sugg", "kg:5", 9], "4": ["صالح", "wording", None, 10],
+                                                             "5": ["علي", "auto", "noor:1", 11]}})
+    els = [dict(_place(w), i=i + 40) for i, w in enumerate(["ابيه", "احمد", "محمد", "صالح", "عمر"])]   # ``i`` is no position
+    els[0]["kind"] = "relative"
+    col = dict(_place("الكليني"), kind="collector", i=0)
+    n = identity._gpt_places([(dict(aid="v02:9#t", wid="w", elems=[col] + els), None, els, ["ابوه", "احمد", "محمد", "صالح", "عمر"])])
+    assert n == 2
+    assert els[0]["auto"] == dict(id="noor:203", rule="gpt_research", n=1, tot=1, src="gpt_research", prec=identity.GPT_PREC, ev=dict(research="hadi:7"))
+    assert els[1]["auto"]["rule"] == "gpt_cited" and els[2]["sugg"]["rule"] == "gpt_research_unsure" and "auto" not in els[2]
+    assert els[3]["frag"] == "gpt_wording" and els[3]["cands"] == []
+    assert "auto" not in els[4]                                     # another written name stands there now: the reading is not his
+    # (a relative's key in the list is the table's «ابيه», the rules' key «ابوه»: either holds)
+
+
+def test_the_researcher_s_rows_give_a_person_only_when_settled_and_not_held():
+    from icm.build.gpt_research import use_of
+    r = dict(decision="identified", proposed_database_id="kg:7912", identity_settled="yes", application_status="checked_applies", occurrence_role="transmitter")
+    assert use_of(r) == ("auto", "kg:7912")
+    assert use_of(dict(r, occurrence_role="quoted_source_compiler")) == ("cited", "kg:7912")
+    assert use_of(dict(r, application_status="review_completed_single_id_held")) == ("sugg", "kg:7912")
+    assert use_of(dict(r, decision="provisional")) == ("sugg", "kg:7912")
+    assert use_of(dict(r, proposed_database_id="kg:1; noor:2")) == (None, None)
+    assert use_of(dict(r, decision="source_name_only", proposed_database_id="")) == (None, None)
+    assert use_of(dict(r, decision="non_narrator")) == ("wording", None)
+
+
+def test_the_shipped_research_table_is_ids_only():
+    import json, os
+    p = os.path.join(os.path.dirname(identity.__file__), "data", "gpt_research.json")
+    if not os.path.exists(p):
+        pytest.skip("no research table yet")
+    pl = json.load(open(p, encoding="utf-8"))["places"]
+    assert pl and all(i.isdigit() and u in ("auto", "cited", "sugg", "wording") and (pid is None) == (u == "wording")
+                      and (pid is None or pid.split(":")[0] in ("kg", "noor", "wiki"))
+                      for got in pl.values() for i, (k, u, pid, rec) in got.items())

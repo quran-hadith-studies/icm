@@ -98,7 +98,7 @@ def OPEN_WHY(e: dict, cands: list, clean: Optional[str] = None) -> str:
 NO_CONTEXT = {"site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
               "author_name", "author_words", "author_self", "imam_title", "imam_lineage", "prophet", "school_imam", "new_person", "new_person_low",
               "wide_lead", "wide_lead_weak", "wide_lead_dots", "wide_like", "wide_like_weak", "wide_like_name", "clear_lead", "like_written",
-              "cited_name", "cited_source", "term_imam"}
+              "cited_name", "cited_source", "term_imam", "gpt_research", "gpt_cited", "gpt_research_unsure"}
 _EXACT_BY = {"noor_slots": "Noor's own linked isnad (the slot's narrator id)", "hadithai": "hadith.ai's link of the narrator",
              "kg": "the KG's hand tag", "text": "a sure link of the identify stage"}
 
@@ -304,7 +304,9 @@ OPEN_TEXT = {"open:relative": "a relative («أبيه», «جده») of a narrat
 RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل», «بعض أصحابنا», «عدة من أصحابنا» without the book's rule)",
              "wording": "no narrator: words of the isnad or of the text the parser kept as a place (data/sanad_terms.json, read by hand)",
              "work": "no narrator: the title of a book («المحاسن», «فقه الرضا»)",
-             "frag": "no narrator: a piece the parser cut wrongly", "siglum": "no narrator: a siglum of a source (Bihar's «ل»، «ب»)",
+             "frag": "no narrator: a piece the parser cut wrongly",
+             "gpt_wording": "no narrator: a researcher in ChatGPT read the place and found no transmitter there (a citation, a person spoken "
+                            "about, words; data/gpt_research.json, the reading in the table chain_narrator_research)", "siglum": "no narrator: a siglum of a source (Bihar's «ل»، «ب»)",
              "reference": "no narrator: a reference to a volume and page («الكافي 1/3/303/6»)", "date": "no narrator: a date or a number",
              "place": "no narrator: a town or a place («بنيسابور»)", "not_a_name": "no narrator: a word no rule reads as a name («الله», a cut «أبو»)",
              "author_group": "an author that is no single person, read by hand (data/author_hand.json): a group, two authors, unknown",
