@@ -275,6 +275,8 @@ def _walk(pid: str, p: dict, D: dict, use, info: dict, say, dry: bool = False) -
         iddec_in["drops"] = iddec["drops"]
     if iddec.get("splits"):                                   # likewise: people the user split off an identity
         iddec_in["splits"] = iddec["splits"]
+    if I is None and iddec.get("approved"):                   # planning does not load the stage, but the approvals that enter the key are read against it
+        I = project.stage_get(pid, "identify", k_ident)
     pins = identity.approved_pins(I or {}, iddec.get("approved"))   # an approved automatic link is the tree's own choice: only another person counts
     if pins:
         iddec_in["approved"] = pins
@@ -316,7 +318,7 @@ def _last_key(use, stage: str) -> str:
 def _make_use(pid: str, want: Optional[set], hashes: Dict[str, str], keys: Dict[str, str], compute: bool = True):
     def use(stage: str, key: str, fn, need: bool = True):
         keys[stage] = key
-        if not compute and not need:                           # planning: only whether the file is there (its content feeds no key)
+        if not compute and not need:                           # planning: only whether the file is there (a key that needs its content loads it itself)
             if not os.path.exists(project.stage_path(pid, stage, key)):
                 raise _Stop(stage)
             hashes[stage] = key

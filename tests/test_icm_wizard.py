@@ -272,3 +272,21 @@ def test_the_alignment_is_one_step_with_one_run():
     assert [n for n, (what, *_) in wizard.RUN.items() if what == "align"] == [wizard.WIZARD.index("alignment") + 1]     # the words, the units and the parts' places are views of one run
     assert [wizard.FIELDS[("parts", k)] for k in ("slots", "words", "unit_cls", "units")] == [(6, 6)] * 4
     assert project.LEGACY_STEP["slots"] == project.LEGACY_STEP["units"] == "alignment"                                # a project left on one of the old pages opens the merged step
+
+
+def test_approvals_give_the_run_button_and_the_worker_one_graph_key(monkeypatch):
+    a, d = app()
+    try:
+        c = TestClient(a)
+        pid, sel = _chain(c, d)
+        I = c.get(f"/icm/api/project/{pid}/runs/current/identify").json()
+        place, auto = next((f"{ch['aid']}|{e['i']}", e["auto"]["id"]) for ch in I["chains"] for e in ch["elems"] if e.get("auto"))
+        other = next(e["auto"]["id"] for ch in I["chains"] for e in ch["elems"] if e.get("auto") and e["auto"]["id"] != auto)
+        assert c.post(f"/icm/api/project/{pid}/decide/identities", json={"payload": {"approved": {place: other}}}, headers=H("alice")).status_code == 200
+        run(c, pid, "graph")
+        wizard._PLANS.clear()
+        by, w = _states(c, pid)
+        assert by["graph"]["state"] == "done"
+        assert pipeline.plan(pid)["k_graph"] == project.load(pid)["graph_hash"]
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
