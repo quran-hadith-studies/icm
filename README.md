@@ -590,12 +590,12 @@ diagram. One **project** per family; a user (logged in) walks through six steps 
    coloured by clause (all clauses in one table, or one table per clause), with each unit's number above its
    columns; clicking a unit lists the witnesses of each state. Units are the characters of the step-5 model.
    **Alternative parts** (align stage 10): parts that no witness has together, standing at one place (the same
-   part before them or after them), with no witness whose text covers that place known to lack all of them, are a
-   *region*. It gives one unit (`unit_kind="region"`, which alternative the witness has) instead of a presence
+   part before them or after them), with at least 90% (`ALT_SHARE`) of the witnesses whose text covers that place
+   having one of them and none of the rest known to lack all of them, are a *region*. It gives one unit (`unit_kind="region"`, which alternative the witness has) instead of a presence
    unit per part, so one change is not counted twice; each alternative keeps its own grid and word units, NA for
-   witnesses that have another. A witness that covers the place with nothing there keeps the parts apart; one with
-   only a fragment of an alternative (or a third wording found as one), one that stops before the place, is
-   abridged or «نحوه» does not, and is NA in the region's unit. The user separates or joins parts (`parts.alts = {join: [[part key, …]], apart: [[…]]}`); in a joined region a
+   witnesses that have another. A witness that covers the place with nothing there keeps the parts apart. One with
+   only a fragment of an alternative (or a third wording found as one) counts against the 90%; one that stops
+   before the place, is abridged or «نحوه» is not counted. All of these are NA in the region's unit. The user separates or joins parts (`parts.alts = {join: [[part key, …]], apart: [[…]]}`); in a joined region a
    witness with none of them has the state `absent`.
 4. **Narrators**: chains are read from Noor's parsed isnāds, the KG's chains or, for everything else, the
    rule-based isnād parser (`icm/sanad_parse.py`). Every name gets candidate persons (name agreement with the

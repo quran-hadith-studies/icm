@@ -518,12 +518,20 @@ def test_a_hadith_that_stops_before_the_place_is_unknown():
     assert _region_unit(r)["states"]["t:4"] == -1
 
 
+FRAGMENT = HEAD + "والمستأثر على غيرهم" + TAIL
+
+
 def test_a_hadith_with_only_a_fragment_does_not_block_a_region():
-    r = _run([ALT_A, ALT_A, ALT_B, ALT_B, HEAD + "والمستأثر على غيرهم" + TAIL])
+    r = _run([ALT_A] * 5 + [ALT_B] * 5 + [FRAGMENT])            # 11 of the 12 hadiths that get there have one: over 90%
     b = _part(r, "بفییهم")
-    assert r["segments"][f"{b['i']}|t:4"]["state"] == "unclear", r["segments"][f"{b['i']}|t:4"]
+    assert r["segments"][f"{b['i']}|t:10"]["state"] == "unclear", r["segments"][f"{b['i']}|t:10"]
     assert len(r["regions"]) == 1, r["regions"]
-    assert _region_unit(r)["states"]["t:4"] == -1
+    assert _region_unit(r)["states"]["t:10"] == -1
+
+
+def test_too_many_hadiths_without_either_keep_the_parts_apart():
+    assert _run([ALT_A, ALT_A, ALT_B, ALT_B, FRAGMENT])["regions"] == []                    # 5 of 6
+    assert len(_run([ALT_A, ALT_A, ALT_B, ALT_B])["regions"]) == 1
 
 
 def test_abridged_or_user_unknown_hadiths_do_not_block_a_region():

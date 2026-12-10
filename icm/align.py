@@ -22,7 +22,8 @@ word there ("سبعة لعنتهم لعنهم الله" for "ستة لعنهم �
 columns it comes from (``cols``, None for a whole clause) so the page can point at them.
 
 Parts can be **alternatives** of each other (a region): two or more parts that no witness has together, standing at the same
-place, with no witness whose text covers that place known to lack all of them (``_regions``). A region is one unit
+place, with ``ALT_SHARE`` of the witnesses whose text covers that place having one of them and none of the others known to
+lack all of them (``_regions``). A region is one unit
 (``unit_kind="region"``: which alternative the witness has) in place of the presence units of its parts; each alternative
 keeps its own grid and its own word units. The user can separate a region or make one (``parts.alts``).
 
@@ -57,6 +58,7 @@ from narrators.arabic_numbers import parse_arabic_number
 NA = -1
 MAX_UNITS = 40
 MAX_STATES = 6
+ALT_SHARE = 0.9     # parts are alternatives only if this share of the witnesses that cover their place have one of them
 FORMULA = set(norm("قال رسول الله صلی الله علیه وآله وسلم آله سلم النبی ص ع علیه السلام عن أنه قال انه ان و").split())
 SLACK = 2           # extra witness tokens a slot may take beyond the clause's unmatched edge
 END_GAP = -0.15     # cost per column of a leading/trailing gap in the grid: no opening cost (segments are cut)
@@ -330,6 +332,7 @@ def run(search: dict, selected: Sequence[str], parts: Optional[dict] = None) -> 
     grids: List[dict] = []
     dropped_orth = 0
     presence: Dict[int, Dict[str, int]] = {}          # part -> hadith -> has it (1), lacks it (0), unknown (NA)
+    excused: set = set()                              # (part, hadith): its not showing the part says nothing (abridged, «نحوه», the user's «unknown»)
     for c in clause_defs:
         pres = presence[c["i"]] = {}
         for w in wits:
@@ -340,7 +343,9 @@ def run(search: dict, selected: Sequence[str], parts: Optional[dict] = None) -> 
             if w["wid"] in vague and not sg.get("user"):
                 v = NA                              # «نحوه»: the words it had are not known, so no reading counts
             pres[w["wid"]] = v
-    regions = _regions(clause_defs, presence, _part_order(clause_defs, presence, segs, member, wits), wits, parts.get("alts") or {}, flags)
+            if v == NA and (sg.get("user") or w["marker"] is not None or w["wid"] in vague):
+                excused.add((c["i"], w["wid"]))
+    regions = _regions(clause_defs, presence, excused, _part_order(clause_defs, presence, segs, member, wits), wits, parts.get("alts") or {}, flags)
     region_of = {ci: r for r in regions for ci in r["clauses"]}
     for c in clause_defs:
         ci = c["i"]
@@ -467,9 +472,8 @@ def _same_place(a: tuple, b: tuple) -> bool:
     return (a[0] is not None and a[0] == b[0]) or (a[1] is not None and a[1] == b[1]) or a == b == (None, None)
 
 
-def _lacking(group: Sequence[int], presence, order: Dict[str, List[int]], nb: dict, slot: Dict[int, int]) -> List[str]:
-    """The hadiths whose text covers the place of these parts and is known to have none of them. One for which a part is
-    unknown (only a fragment of it found, an abridged text, «نحوه», the user's «unknown») does not count. In the middle of a text, covering
+def _without(group: Sequence[int], presence, order: Dict[str, List[int]], nb: dict, slot: Dict[int, int]) -> List[str]:
+    """The hadiths whose text covers the place of these parts and in which none of them was found. In the middle of a text, covering
     means having something that stands before the place and something that stands after it; at the start or the end of
     the text there is only one side, and it takes the very neighbour. A hadith that stops short of the place covers
     nothing (as with the ends of a row in a grid: unknown, not absent)."""
@@ -487,7 +491,7 @@ def _lacking(group: Sequence[int], presence, order: Dict[str, List[int]], nb: di
     nxt = {nb[g][1] for g in group} - {None}
     out = []
     for w, seq in order.items():
-        if any(presence[g][w] != 0 for g in group):                    # has one, or it is not known
+        if any(presence[g][w] == 1 for g in group):
             continue
         have, slots = set(seq), {slot.get(q, q) for q in seq}
         if prev and nxt:
@@ -509,11 +513,12 @@ def _region(group: Sequence[int], clause_defs: Sequence[dict], by: str) -> dict:
     return dict(id=rid, clauses=list(group), keys=keys, by=by)
 
 
-def _regions(clause_defs: List[dict], presence, order: Dict[str, List[int]], wits: List[dict], alts: dict,
+def _regions(clause_defs: List[dict], presence, excused: set, order: Dict[str, List[int]], wits: List[dict], alts: dict,
              flags: List[dict]) -> List[dict]:
     """The regions of this alignment: the user's own (``alts["join"]``, lists of part keys, taken as they are), then
-    the automatic ones. Automatic: parts that no hadith has together, at the same place, such that no hadith whose
-    text covers the place lacks all of them. Parts the user separated (``alts["apart"]``) are not grouped. Each part
+    the automatic ones. Automatic: parts that no hadith has together, at the same place, such that of the hadiths whose
+    text covers the place none is known to lack all of them and at least ``ALT_SHARE`` have one (a hadith with only a
+    fragment counts against the share; an abridged one, «نحوه» or the user's «unknown» is not counted). Parts the user separated (``alts["apart"]``) are not grouped. Each part
     of a region gets ``region`` (its id)."""
     by_key = {c["key"]: c["i"] for c in clause_defs}
     slot: Dict[int, int] = {}                        # part -> the first part of its region
@@ -545,7 +550,14 @@ def _regions(clause_defs: List[dict], presence, order: Dict[str, List[int]], wit
                 if (len(group) < MAX_STATES and t not in group and all(fits(t, g) for g in group)
                         and any(_same_place(nb[t], nb[g]) for g in group)):
                     group.append(t)
-            if len(group) < 2 or _lacking(group, presence, order, nb, slot):
+            if len(group) < 2:
+                continue
+            without = _without(group, presence, order, nb, slot)
+            if any(all(presence[g][w] == 0 for g in group) for w in without):          # one is known to lack them all
+                continue
+            have = sum(len(holders[g]) for g in group)                                   # (no hadith has two of them)
+            unsure = sum(1 for w in without if not any((g, w) in excused for g in group))
+            if have < ALT_SHARE * (have + unsure):
                 continue
             add(sorted(group), "auto")
             found = True
