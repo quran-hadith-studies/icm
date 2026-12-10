@@ -336,7 +336,7 @@ def posterior_summary(family: Family, evidence: Evidence, tmodel: VariantModel,
                 if is_unknown_link(node):
                     continue
                 if node not in anc:
-                    anc[node] = np.zeros((X.shape[1], max(s.n_states for s in tmodel.specs)))
+                    anc[node] = np.zeros((X.shape[1], max((s.n_states for s in tmodel.specs), default=0)))
                 for k, a_ in enumerate(vals):
                     anc[node][k, int(a_)] += pj / n_ancestral
 

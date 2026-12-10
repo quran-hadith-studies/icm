@@ -1996,13 +1996,15 @@ async function awaitingPanel(main, c) {
     const watch = async () => { const q = await api('/project/' + c.pid).catch(() => null); if (q && q.project.status !== 'awaiting') { cache.clear(); render(); return; } timer = setTimeout(watch, 4000); };
     timer = setTimeout(watch, 4000);
   }
-  main.replaceChildren(card('محاسبه‌ی مدل', el('p', {}, aw.compute === 'helper' ? 'این پروژه منتظر رایانه‌ی کمکی مدیر است. اگر نمی‌خواهید صبر کنید، می‌توانید همین‌جا در مرورگر خودتان اجرا کنید.' : 'تحلیل در مرورگر شما اجرا می‌شود و نتیجه به سرور فرستاده می‌شود. صفحه را نبندید.'),
+  const box = card('محاسبه‌ی مدل', el('p', {}, aw.compute === 'helper' ? 'این پروژه منتظر رایانه‌ی کمکی مدیر است. اگر نمی‌خواهید صبر کنید، می‌توانید همین‌جا در مرورگر خودتان اجرا کنید.' : 'تحلیل در مرورگر شما اجرا می‌شود و نتیجه به سرور فرستاده می‌شود. صفحه را نبندید.'),
     el('p', { class: 'small muted' }, `دقت: ${aw.preset}. نامزدهای منبع جداگانه و موازی محاسبه می‌شوند؛ بار اول حدود ۱۵ مگابایت (مفسر پایتون و numpy) بارگیری می‌شود.`),
     el('div', { class: 'toolbar' }, btn, c.can ? el('button', { onclick: async () => {
       if (!(await sure('محاسبه روی سرور نزدیک یک ساعت طول می‌کشد. ادامه؟'))) return;
-      const d = await decOf(c, 'phylogeny');
-      await post(`/project/${c.pid}/decide/phylogeny`, { payload: { confirmed: P.project.graph_hash, dates: d.dates || {}, preset: d.preset || null, compute: 'server' } }); reload(c.pid);
-    } }, 'اجرا روی سرور (کند)') : null), deskBox, desk, bar, msg));
+      try { await post(`/project/${c.pid}/run/infer`, { compute: 'server' }); reload(c.pid); }      // saving the choice alone starts nothing
+      catch (e) { msg.textContent = 'خطا: ' + e.message; }
+    } }, 'اجرا روی سرور (کند)') : null), deskBox, desk, bar, msg);
+  box.classList.add('awaitbox');                  // these buttons do the awaited computation: the wizard must not shut them (paintReplaced)
+  main.replaceChildren(box);
   if (c.can && sessionStorage.getItem('icm_auto') === c.pid) { sessionStorage.removeItem('icm_auto'); start(); }
 }
 

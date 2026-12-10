@@ -86,6 +86,17 @@ def test_suggested_trees():
     split = json.loads(client.finish(json.dumps(light), client.graphs(top), 1.0, json.dumps(dict(kind="t"))))["bundle"]
     assert [t["id"] for t in split["suggested"]] == [t["id"] for t in T]
 
+def test_no_wording_differences():
+    """Texts that differ nowhere (or a single witness) leave no variant units: the chains alone are analysed."""
+    flat = dict(FX["graph"], variants=[], attestations=[dict(a, row=[]) for a in FX["graph"]["attestations"]])
+    first = flat["attestations"][0]
+    one = dict(flat, attestations=[first], narrators=[n for n in flat["narrators"] if n["id"] in first["sanad"]]
+               if isinstance(flat["narrators"], list) else {k: v for k, v in flat["narrators"].items() if k in first["sanad"]})
+    for graph in (flat, one):
+        out = infer.run(graph, FX["texts"], preset="tiny")
+        assert out["bundle"]["variants"] == [] and out["bundle"]["suggested"]
+        assert abs(sum(out["results"]["posterior"].values()) - 1) < 1e-9
+
 
 if __name__ == "__main__":
     fails = 0

@@ -237,7 +237,8 @@ window.ICMWizard = (() => {
     /* ----- while the job computes THIS step: what the page shows (the earlier result, or nothing yet) is on its way out: dimmed, read-only, with a line that says so ----- */
     function paintReplaced() {
       const st = live && tab === 'steps' ? W.steps[n - 1] : null, j = P.job || P.busy;
-      const on = !!(st && (st.state === 'running' || st.state === 'awaiting') && (j || P.project.status === 'running' || st.state === 'awaiting'));
+      const on = !!(st && (st.state === 'running' || st.state === 'awaiting') && (j || P.project.status === 'running' || st.state === 'awaiting')
+        && !data.querySelector('.awaitbox'));                  // the panel that computes shows no earlier result and must stay usable
       data.classList.toggle('replacing', on);
       if (on) data.setAttribute('aria-busy', 'true'); else data.removeAttribute('aria-busy');
       for (const x of data.querySelectorAll('button:not(.info), input, select, textarea')) {      // (i) stays: reading is allowed
