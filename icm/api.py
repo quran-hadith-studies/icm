@@ -1049,6 +1049,19 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/i
                 units_out[k] = one
         if sum(len(m) for m in units_out.values()) > 3000:
             raise bad_units
+        alts, alts_out = pl.get("alts", {}) or {}, {}
+        bad_alts = HTTPException(400, "alts must be {join: [[part key, part key, …]], apart: [[part key, part key, …]]}; a part is in one joined group at most")
+        if not (isinstance(alts, dict) and set(alts) <= {"join", "apart"}):
+            raise bad_alts
+        for f, top in (("join", 5), ("apart", 20)):                 # a joined group of 5 and «none of them» are a unit's 6 states
+            gs = alts.get(f) or []
+            if not (isinstance(gs, list) and len(gs) <= 100 and all(
+                    isinstance(g, list) and 2 <= len(g) <= top and all(key_ok(k) for k in g) and len(set(g)) == len(g) for g in gs)):
+                raise bad_alts
+            alts_out[f] = [list(g) for g in gs]
+        joined = [k for g in alts_out["join"] for k in g]
+        if len(joined) != len(set(joined)):
+            raise bad_alts
         renames = pl.get("renames", {}) or {}
         if not (isinstance(renames, dict) and len(renames) <= 2000 and all(
                 isinstance(k, str) and PLACE_RE.match(k) and isinstance(v, dict) and isinstance(v.get("name"), str) and 0 < len(v["name"].strip()) <= 200
@@ -1113,7 +1126,7 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/i
         for key, val in (("cuts", cuts), ("cuts_confirmed", cconf),
                          ("words", {k: {w: m for w, m in v.items() if m} for k, v in words.items()}), ("unit_cls", ucls),
                          ("renames", {k: dict(name=v["name"].strip(), term=v.get("term", "").strip()) for k, v in renames.items()}),
-                         ("chain", chain_out), ("units", units_out), ("refs", refs_out)):
+                         ("chain", chain_out), ("units", units_out), ("refs", refs_out), ("alts", alts_out)):
             val = {k: v for k, v in val.items() if v}
             if val:                                         # only then, so older decisions and their stage keys stay as they were
                 out[key] = val

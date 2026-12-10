@@ -162,7 +162,7 @@ def page_context(pid: str, run: str, full_texts: bool = True) -> dict:
         ctx["texts"] = {w: dict(matn=x["matn"], marks=x.get("marks", []), ref=x.get("ref")) for x in [S["seed"], *S["candidates"]] for w in [x["wid"], *x.get("copies", [])]}
         ctx["clauses"] = [c["text"] for c in S["clauses"]]
     if A:
-        ctx["units"] = [{k: u.get(k) for k in ("name", "kind", "unit_kind", "clause", "labels", "states", "cols", "ukey", "by")} for u in A["units"]]
+        ctx["units"] = [{k: u.get(k) for k in ("name", "kind", "unit_kind", "clause", "clauses", "labels", "states", "cols", "ukey", "by")} for u in A["units"]]
         ctx["align"] = align_view(A)
     if G:
         ctx["nodes"] = {n: dict(tiers=i.get("tiers", []), date_source=i.get("date_source")) for n, i in G["nodes"].items()}
@@ -174,8 +174,8 @@ def page_context(pid: str, run: str, full_texts: bool = True) -> dict:
 
 def align_view(A: dict) -> dict:
     """The parts of the align stage the reconstructed text needs (results.js / recon.js)."""
-    return dict(seed=A["seed"], sources=A.get("sources") or [A["seed"]], clauses=[{k: c.get(k) for k in ("i", "kind", "text", "support")} for c in A["clauses"]],
-                grids=A["grids"], witnesses=[w["wid"] for w in A["witnesses"]],
+    return dict(seed=A["seed"], sources=A.get("sources") or [A["seed"]], clauses=[{k: c.get(k) for k in ("i", "kind", "text", "support", "region")} for c in A["clauses"]],
+                regions=A.get("regions") or [], grids=A["grids"], witnesses=[w["wid"] for w in A["witnesses"]],
                 segments={k: {"state": v.get("state"), "span": v.get("span"), "tokens": v.get("tokens")} for k, v in A["segments"].items()})
 
 

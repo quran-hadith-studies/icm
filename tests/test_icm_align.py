@@ -1,4 +1,5 @@
 import os, sys
+from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from icm import align
 from icm.text import clauses, tokens
@@ -457,3 +458,141 @@ def test_a_pointer_has_its_texts_readings_or_none():
     r2 = align.run(S, [f"t:{i}" for i in range(len(w))], {"refs": {"t:4": {"text": SEED, "approx": False}}})
     num2 = next(u for u in r2["units"] if u["kind"] == "numeric")
     assert num2["states"]["t:4"] == num2["states"]["t:0"] and any("t:4" in g["witnesses"] for g in r2["grids"])
+
+
+# ---- parts that are alternatives of each other (regions) -----------------------------------------
+HEAD = "ستة لعنتهم، المكذب بقدر الله، والزائد في كتاب الله، "
+TAIL = "، والمستحل من عترتي ما حرم الله"
+ALT_A = HEAD + "والتارك لسنتي" + TAIL
+ALT_B = HEAD + "والمستأثر على المسلمين بفيئهم مستحلا له" + TAIL
+ALT_B2 = HEAD + "والمستأثر على المسلمين بفيئهم محللا له" + TAIL
+NEITHER = "ستة لعنتهم، المكذب بقدر الله، والزائد في كتاب الله" + TAIL
+SHORT = "ستة لعنتهم، المكذب بقدر الله، والزائد في كتاب الله"
+
+
+def _run(w, parts=None):
+    return align.run(_search(SEED, w), [f"t:{i}" for i in range(len(w))], parts)
+
+
+def _all_units(r):
+    return r["units"] + r["private_variants"] + r["dropped_units"]
+
+
+def _region_unit(r):
+    us = [u for u in _all_units(r) if u["unit_kind"] == "region"]
+    assert len(us) == 1, [u["name"] for u in _all_units(r)]
+    return us[0]
+
+
+def _part(r, word):
+    return next(c for c in r["clauses"] if word in c["text"])
+
+
+def test_exclusive_parts_at_one_place_are_one_region():
+    r = _run([ALT_A, ALT_A, ALT_B, ALT_B, ALT_B2, ALT_B2])
+    a, b = _part(r, "التارک"), _part(r, "المستاثر")
+    assert r["regions"] == [dict(id=a["region"], clauses=[a["i"], b["i"]], keys=[a["key"], b["key"]], by="auto", unit=_region_unit(r)["name"])]
+    assert b["region"] == a["region"]
+    u = _region_unit(r)
+    assert u["clauses"] == [a["i"], b["i"]] and u["n_states"] == 2 and u["cols"] is None
+    assert [u["states"][w] for w in ("t:seed", "t:0", "t:1", "t:2", "t:3", "t:4", "t:5")] == [0, 0, 0, 1, 1, 1, 1]
+    # one unit instead of two «has the part» units
+    assert not [x for x in _all_units(r) if x["unit_kind"] == "clause" and x["clause"] in (a["i"], b["i"])]
+    # the second alternative has its own change of a word, unknown in the hadiths that have the first
+    word = next(x for x in r["units"] if x["clause"] == b["i"] and x["unit_kind"] == "words")
+    assert set(word["labels"]) == {"مستحلا", "محللا"}
+    st = r["X"]
+    assert all(st[w][word["k"]] == -1 for w in ("t:seed", "t:0", "t:1"))
+    assert st["t:2"][word["k"]] != st["t:4"][word["k"]]
+
+
+def test_a_covering_hadith_with_neither_keeps_the_parts_apart():
+    r = _run([ALT_A, ALT_A, ALT_B, ALT_B, NEITHER])
+    assert r["regions"] == []
+    assert len([x for x in _all_units(r) if x["unit_kind"] == "clause" and x["clause"] == _part(r, "المستاثر")["i"]]) == 1
+
+
+def test_a_hadith_that_stops_before_the_place_is_unknown():
+    r = _run([ALT_A, ALT_A, ALT_B, ALT_B, SHORT])
+    assert len(r["regions"]) == 1, r["regions"]
+    assert _region_unit(r)["states"]["t:4"] == -1
+
+
+def test_a_hadith_with_only_a_fragment_does_not_block_a_region():
+    r = _run([ALT_A, ALT_A, ALT_B, ALT_B, HEAD + "والمستأثر على غيرهم" + TAIL])
+    b = _part(r, "بفییهم")
+    assert r["segments"][f"{b['i']}|t:4"]["state"] == "unclear", r["segments"][f"{b['i']}|t:4"]
+    assert len(r["regions"]) == 1, r["regions"]
+    assert _region_unit(r)["states"]["t:4"] == -1
+
+
+def test_abridged_or_user_unknown_hadiths_do_not_block_a_region():
+    w = [ALT_A, ALT_A, ALT_B, ALT_B, NEITHER]
+    keys = _run(w[:4])["regions"][0]["keys"]
+    r = _run(w, dict(slots={k: {"t:4": "unknown"} for k in keys}))
+    assert len(r["regions"]) == 1 and _region_unit(r)["states"]["t:4"] == -1
+    short = SHORT + " وساق الحديث" + TAIL
+    r2 = _run(w[:4] + [short])
+    assert len(r2["regions"]) == 1 and _region_unit(r2)["states"]["t:4"] == -1
+
+
+def test_two_additions_at_the_end_stay_apart_when_a_hadith_has_neither():
+    base = SEED
+    x = SEED + "، والمستأثر على المسلمين بفيئهم مستحلا له"
+    y = SEED + "، وشارب الخمر في نهار رمضان عامدا"
+    r = _run([base, base, x, x, y, y])
+    assert len([c for c in r["clauses"] if c["kind"] == "extra"]) == 2
+    assert r["regions"] == [], r["regions"]
+
+
+def test_exclusive_parts_at_different_places_stay_apart():
+    # one wording stands second, the other fourth: no hadith has both, but they are not at one place
+    x = "ستة لعنتهم، وشارب الخمر في نهار رمضان عامدا، المكذب بقدر الله، والزائد في كتاب الله" + TAIL
+    y = "ستة لعنتهم، المكذب بقدر الله، والزائد في كتاب الله، والمستأثر على المسلمين بفيئهم مستحلا له" + TAIL
+    r = _run([x, x, y, y])
+    assert len([c for c in r["clauses"] if c["kind"] == "extra"]) == 2
+    assert r["regions"] == [], r["regions"]
+
+
+def test_three_alternatives():
+    c = HEAD + "وشارب الخمر في نهار رمضان عامدا" + TAIL
+    r = _run([ALT_A, ALT_A, ALT_B, ALT_B, c, c])
+    u = _region_unit(r)
+    assert u["n_states"] == 3 and len(u["clauses"]) == 3
+    assert sorted(Counter(v for v in u["states"].values()).values()) == [2, 2, 3]
+
+
+def test_user_separates_and_joins_regions():
+    w = [ALT_A, ALT_A, ALT_B, ALT_B]
+    auto = _run(w)
+    keys = auto["regions"][0]["keys"]
+    apart = _run(w, dict(alts=dict(apart=[keys])))
+    assert apart["regions"] == []
+    assert len([x for x in _all_units(apart) if x["unit_kind"] == "clause" and x["clause"] in auto["regions"][0]["clauses"]]) == 2
+    # joined by hand although a hadith has neither: that hadith gets the state «absent»
+    w2 = [ALT_A, ALT_A, ALT_B, ALT_B, NEITHER, NEITHER]
+    r = _run(w2, dict(alts=dict(join=[keys])))
+    u = _region_unit(r)
+    assert r["regions"][0]["by"] == "user" and u["by"] == "user" and u["labels"][-1] == "absent"
+    assert u["states"]["t:4"] == u["states"]["t:5"] == 2 and u["states"]["t:0"] == 0 and u["states"]["t:2"] == 1
+    # parts a hadith has together can be joined only with a warning, and that hadith is unknown
+    other = _part(auto, "المستحل")["key"]
+    both = _run(w, dict(alts=dict(join=[[keys[0], other]])))
+    assert any(f["kind"] == "alts_both" for f in both["flags"])
+    assert _region_unit(both)["states"]["t:0"] == -1
+    gone = _run(w, dict(alts=dict(join=[[keys[0], "x:نیست"]])))
+    assert any(f["kind"] == "alts_unused" for f in gone["flags"])
+
+
+def test_region_unit_takes_the_users_decisions():
+    w = [ALT_A, ALT_A, ALT_B, ALT_B]
+    auto = _run(w)
+    key, u = auto["regions"][0]["keys"][0], _region_unit(auto)
+    assert len(u["ukey"]) < 400
+    dropped = _run(w, dict(units={key: {u["ukey"]: dict(drop=True)}}))
+    assert not [x for x in dropped["units"] if x["unit_kind"] == "region"] and dropped["dropped_units"][0]["unit_kind"] == "region"
+    fixed = _run(w, dict(units={key: {u["ukey"]: dict(keep=True, states={"t:1": u["labels"][1]})}}))
+    assert _region_unit(fixed)["states"]["t:1"] == 1
+    # a state decision cannot invent an alternative
+    new = _run(w, dict(units={key: {u["ukey"]: dict(states={"t:1": "چیز دیگر"})}}))
+    assert len(_region_unit(new)["labels"]) == 2 and any(f["kind"] == "unit_unused" for f in new["flags"])

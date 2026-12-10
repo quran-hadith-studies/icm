@@ -21,6 +21,11 @@ as the clause has unmatched tokens there, plus up to SLACK more when the witness
 word there ("سبعة لعنتهم لعنهم الله" for "ستة لعنهم الله"). Every unit records the grid
 columns it comes from (``cols``, None for a whole clause) so the page can point at them.
 
+Parts can be **alternatives** of each other (a region): two or more parts that no witness has together, standing at the same
+place, with no witness whose text covers that place known to lack all of them (``_regions``). A region is one unit
+(``unit_kind="region"``: which alternative the witness has) in place of the presence units of its parts; each alternative
+keeps its own grid and its own word units. The user can separate a region or make one (``parts.alts``).
+
 All of this is a suggestion the user can correct (the ``parts`` decision, ``run(..., parts)``): drop an extra
 clause, add one cut from a witness's text, and set a clause's slot in a witness ([start, end) in the tokens of
 the text the search stage keeps, see ``text_tokens``) or say it is absent or unknown there. Corrections are
@@ -37,6 +42,7 @@ Rows of X use ``text_model.NA = -1``.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections import Counter
@@ -323,20 +329,25 @@ def run(search: dict, selected: Sequence[str], parts: Optional[dict] = None) -> 
     units: List[dict] = []
     grids: List[dict] = []
     dropped_orth = 0
+    presence: Dict[int, Dict[str, int]] = {}          # part -> hadith -> has it (1), lacks it (0), unknown (NA)
     for c in clause_defs:
-        ci = c["i"]
-        pres: Dict[str, int] = {}
+        pres = presence[c["i"]] = {}
         for w in wits:
-            sg = segs[(ci, w["wid"])]
+            sg = segs[(c["i"], w["wid"])]
             v = 1 if sg["state"] == "present" else 0 if sg["state"] == "absent" else NA
             if v == 0 and w["marker"] is not None and not sg.get("user"):
                 v = NA                              # abbreviated: not showing a clause is not evidence (unless the user says it lacks it)
             if w["wid"] in vague and not sg.get("user"):
                 v = NA                              # «نحوه»: the words it had are not known, so no reading counts
             pres[w["wid"]] = v
-        # presence unit of the clause
+    regions = _regions(clause_defs, presence, _part_order(clause_defs, presence, segs, member, wits), wits, parts.get("alts") or {}, flags)
+    region_of = {ci: r for r in regions for ci in r["clauses"]}
+    for c in clause_defs:
+        ci = c["i"]
+        pres = presence[ci]
+        # presence unit of the clause (an alternative of a region has none: the region's unit says which one a hadith has)
         known = [v for v in pres.values() if v != NA]
-        if len(set(known)) > 1:
+        if ci not in region_of and len(set(known)) > 1:
             units.append(_binary_unit(f"c{ci}", c["text"], pres, "clause", ci, None))
         # grid + column units inside the clause
         holders = [w["wid"] for w in wits if pres[w["wid"]] == 1]
@@ -353,6 +364,16 @@ def run(search: dict, selected: Sequence[str], parts: Optional[dict] = None) -> 
             u = _manual_unit(c, grid, holders, wit_by, ukey, n, d["def"], seed, flags)
             if u:
                 units.append(u)
+    for u in units:                                       # a hadith that has another alternative has no reading in this one's words
+        r = region_of.get(u["clause"])
+        if r:
+            for w in u["states"]:
+                if presence[u["clause"]][w] != 1 and any(presence[o][w] == 1 for o in r["clauses"]):
+                    u["states"][w] = NA
+    for r in regions:
+        u = _region_unit(r, clause_defs, presence, wits, flags)
+        r["unit"] = u["name"]
+        units.append(u)
     for u in units:                                       # «نحوه»: no reading of it is known, number units included
         for w in vague:
             if w in u["states"]:
@@ -399,11 +420,182 @@ def run(search: dict, selected: Sequence[str], parts: Optional[dict] = None) -> 
                    for w in wits],
         clauses=[{k: v for k, v in c.items() if k != "tokens"} for c in clause_defs],
         segments={f"{ci}|{w}": {k: v for k, v in sg.items() if k != "aligned"} for (ci, w), sg in segs.items()},
-        grids=grids, units=[plain(u) for u in informative],
+        grids=grids, regions=regions, units=[plain(u) for u in informative],
         X=X, private_variants=[plain(u) | dict(why=why) for why, us in (("private", private), ("capped", capped), ("orthographic", ortho), ("constant", constant)) for u in us],
         dropped_units=[plain(u) for u in gone],
         private_texts=extras["private"], dropped_orthographic=dropped_orth,
         n_units=len(informative), flags=flags, parts_in=parts)
+
+
+# ---------------------------------------------------------------------------
+# regions: parts that are alternatives of each other
+def _part_order(clause_defs: Sequence[dict], presence, segs, member, wits) -> Dict[str, List[int]]:
+    """For every hadith, the parts it has in the order its text has them."""
+    out: Dict[str, List[int]] = {}
+    for w in wits:
+        here = []
+        for c in clause_defs:
+            ci = c["i"]
+            if presence[ci][w["wid"]] != 1:
+                continue
+            span = segs[(ci, w["wid"])].get("span")
+            if span is None and (ci, w["wid"]) in member:                 # the first hadith: its own cut
+                span = [x - w["w0"] for x in member[(ci, w["wid"])]]
+            if span is not None:
+                here.append((span[0], ci))
+        out[w["wid"]] = [ci for _, ci in sorted(here)]
+    return out
+
+
+def _neighbours(ci: int, order: Dict[str, List[int]], slot: Dict[int, int]) -> Tuple[Optional[int], Optional[int]]:
+    """The part most often right before and right after this one in the hadiths that have it (None: the text starts /
+    ends there). A part already in a region counts as that region (``slot``)."""
+    before: Counter = Counter()
+    after: Counter = Counter()
+    for seq in order.values():
+        if ci in seq:
+            k = seq.index(ci)
+            before[slot.get(seq[k - 1], seq[k - 1]) if k else None] += 1
+            after[slot.get(seq[k + 1], seq[k + 1]) if k + 1 < len(seq) else None] += 1
+    top = lambda n: max(n, key=lambda x: (n[x], x is not None, -(x or 0))) if n else None
+    return top(before), top(after)
+
+
+def _same_place(a: tuple, b: tuple) -> bool:
+    """Two parts (their ``_neighbours``) stand at one place: the same part before them, or the same part after them,
+    or each is all there is of the texts that have it."""
+    return (a[0] is not None and a[0] == b[0]) or (a[1] is not None and a[1] == b[1]) or a == b == (None, None)
+
+
+def _lacking(group: Sequence[int], presence, order: Dict[str, List[int]], nb: dict, slot: Dict[int, int]) -> List[str]:
+    """The hadiths whose text covers the place of these parts and is known to have none of them. One for which a part is
+    unknown (only a fragment of it found, an abridged text, «نحوه», the user's «unknown») does not count. In the middle of a text, covering
+    means having something that stands before the place and something that stands after it; at the start or the end of
+    the text there is only one side, and it takes the very neighbour. A hadith that stops short of the place covers
+    nothing (as with the ends of a row in a grid: unknown, not absent)."""
+    votes: Dict[int, int] = {}                       # another part -> how often it stands before (+) / after (-) the group
+    for seq in order.values():
+        for g in group:
+            if g in seq:
+                k = seq.index(g)
+                for j, q in enumerate(seq):
+                    if q not in group:
+                        votes[q] = votes.get(q, 0) + (1 if j < k else -1)
+    before = {q for q, n in votes.items() if n > 0}
+    after = {q for q, n in votes.items() if n < 0}
+    prev = {nb[g][0] for g in group} - {None}
+    nxt = {nb[g][1] for g in group} - {None}
+    out = []
+    for w, seq in order.items():
+        if any(presence[g][w] != 0 for g in group):                    # has one, or it is not known
+            continue
+        have, slots = set(seq), {slot.get(q, q) for q in seq}
+        if prev and nxt:
+            covers = bool(have & before) and bool(have & after)
+        elif prev:
+            covers = bool(slots & prev)
+        elif nxt:
+            covers = bool(slots & nxt)
+        else:
+            covers = True
+        if covers:
+            out.append(w)
+    return out
+
+
+def _region(group: Sequence[int], clause_defs: Sequence[dict], by: str) -> dict:
+    keys = [_clause_key(clause_defs, ci) for ci in group]
+    rid = "r:" + hashlib.sha1("\n".join(keys).encode("utf-8")).hexdigest()[:16]          # short: it is the unit's ukey
+    return dict(id=rid, clauses=list(group), keys=keys, by=by)
+
+
+def _regions(clause_defs: List[dict], presence, order: Dict[str, List[int]], wits: List[dict], alts: dict,
+             flags: List[dict]) -> List[dict]:
+    """The regions of this alignment: the user's own (``alts["join"]``, lists of part keys, taken as they are), then
+    the automatic ones. Automatic: parts that no hadith has together, at the same place, such that no hadith whose
+    text covers the place lacks all of them. Parts the user separated (``alts["apart"]``) are not grouped. Each part
+    of a region gets ``region`` (its id)."""
+    by_key = {c["key"]: c["i"] for c in clause_defs}
+    slot: Dict[int, int] = {}                        # part -> the first part of its region
+    out: List[dict] = []
+
+    def add(group, by):
+        r = _region(group, clause_defs, by)
+        out.append(r)
+        for ci in group:
+            slot[ci] = group[0]
+
+    for keys in alts.get("join") or []:
+        group = sorted({by_key[k] for k in keys if k in by_key} - set(slot))
+        if len(group) < len(keys):
+            flags.append(dict(kind="alts_unused", ref="|".join(keys), message="alternatives you joined include a part not in this alignment"))
+        if len(group) >= 2:
+            add(group, "user")
+    apart = [{by_key[k] for k in keys if k in by_key} for keys in alts.get("apart") or []]
+    holders = {c["i"]: {w["wid"] for w in wits if presence[c["i"]][w["wid"]] == 1} for c in clause_defs}
+    fits = lambda a, b: not (holders[a] & holders[b]) and not any(a in s and b in s for s in apart)
+    found = True
+    while found:                                     # one region at a time: a new one changes what its neighbours stand beside
+        found = False
+        free = sorted((ci for ci in holders if holders[ci] and ci not in slot), key=lambda ci: (-len(holders[ci]), ci))
+        nb = {ci: _neighbours(ci, order, slot) for ci in free}
+        for first in free:
+            group = [first]
+            for t in free:
+                if (len(group) < MAX_STATES and t not in group and all(fits(t, g) for g in group)
+                        and any(_same_place(nb[t], nb[g]) for g in group)):
+                    group.append(t)
+            if len(group) < 2 or _lacking(group, presence, order, nb, slot):
+                continue
+            add(sorted(group), "auto")
+            found = True
+            break
+    out.sort(key=lambda r: r["clauses"][0])
+    for r in out:
+        for c in clause_defs:
+            if c["i"] in r["clauses"]:
+                c["region"] = r["id"]
+    return out
+
+
+def _alt_labels(texts: Sequence[str]) -> List[str]:
+    """A short name for each alternative: its first words, as many as it takes to tell them apart."""
+    words = [t.split() for t in texts]
+    for n in range(5, max((len(w) for w in words), default=0) + 6, 3):
+        labels = [(" ".join(w[:n])[:180] + (" …" if len(w) > n else "")) for w in words]
+        if len(set(labels)) == len(labels):
+            return labels
+    return [f"{x} ({i + 1})" for i, x in enumerate(labels)]
+
+
+def _region_unit(r: dict, clause_defs: Sequence[dict], presence, wits, flags: List[dict]) -> dict:
+    """Which alternative of a region a hadith has. In a region the user made, a hadith known to lack all of them has
+    the state ``absent``; one that has two of them is unknown (and flagged)."""
+    by_i = {c["i"]: c for c in clause_defs}
+    texts = [by_i[ci]["text"] for ci in r["clauses"]]
+    labels = _alt_labels(texts)
+    states: Dict[str, int] = {}
+    lacks = False
+    for w in wits:
+        wid = w["wid"]
+        has = [k for k, ci in enumerate(r["clauses"]) if presence[ci][wid] == 1]
+        if len(has) == 1:
+            states[wid] = has[0]
+        elif not has and r["by"] == "user" and all(presence[ci][wid] == 0 for ci in r["clauses"]):
+            states[wid] = len(texts)
+            lacks = True
+        else:
+            states[wid] = NA
+            if len(has) > 1:
+                flags.append(dict(kind="alts_both", ref=f"{r['id']}|{wid}", message="a hadith has two of the parts you made alternatives"))
+    if lacks:
+        labels.append("absent")
+    first = r["clauses"][0]
+    u = dict(name=f"c{first}r:{' '.join(texts[0].split()[:4])}", kind="lexical", unit_kind="region", clause=first, clauses=list(r["clauses"]),
+             cls="lexical", n_states=len(labels), labels=labels, states=states, cols=None, ukey=r["id"], cls_user=False)
+    if r["by"] == "user":
+        u["by"] = "user"
+    return u
 
 
 # ---------------------------------------------------------------------------
@@ -572,7 +764,7 @@ def _apply_unit_decisions(units: List[dict], clause_defs: Sequence[dict], unit_c
                 else:
                     labels = u["labels"]
                     i = labels.index(v) if v in labels else next((k for k, x in enumerate(labels) if x != "*other*" and match_key(x) == match_key(v)), None)
-                    if i is None and u["kind"] != "presence" and len(labels) < MAX_STATES:
+                    if i is None and u["kind"] != "presence" and u["unit_kind"] != "region" and len(labels) < MAX_STATES:
                         labels.append(v)
                         i = len(labels) - 1
                     if i is None:

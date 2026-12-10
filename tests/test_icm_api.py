@@ -301,8 +301,19 @@ def test_parts_decision_recuts_the_seed_and_corrects_slots():
         assert project.decision(pid, "parts")["units"] == want
         pipeline.advance(pid)                                                               # reaches the alignment (a unit that does not fit is flagged)
         A4 = c.get(f"/icm/api/project/{pid}/runs/current/align").json()
-        assert A4["parts_in"]["units"] == want and isinstance(A4["dropped_units"], list)
+        assert A4["parts_in"]["units"] == want and isinstance(A4["dropped_units"], list) and isinstance(A4["regions"], list)
         assert all(u.get("ukey") is not None for u in A4["units"] + A4["private_variants"])
+        # parts that are alternatives of each other, joined or separated by hand
+        other = "x:بخش دیگر"
+        alts = {"join": [[key, other]], "apart": []}
+        assert c.post(f"/icm/api/project/{pid}/decide/parts", json={"payload": dict(body, alts=alts)}, headers=H("alice")).status_code == 200
+        assert project.decision(pid, "parts")["alts"] == {"join": [[key, other]]}           # an empty list is not stored
+        for bad in ({"alts": [1]}, {"alts": {"join": [[key]]}}, {"alts": {"join": [[key, key]]}}, {"alts": {"join": [[key, "bad"]]}},
+                    {"alts": {"join": [[key, other], [other, "x:سوم"]]}}, {"alts": {"join": [[f"x:{i}" for i in range(6)]]}}, {"alts": {"merge": []}}):
+            assert c.post(f"/icm/api/project/{pid}/decide/parts", json={"payload": dict(body, **bad)}, headers=H("alice")).status_code == 400, bad
+        pipeline.advance(pid)
+        A5 = c.get(f"/icm/api/project/{pid}/runs/current/align").json()
+        assert A5["parts_in"]["alts"] == {"join": [[key, other]]} and any(f["kind"] == "alts_unused" for f in A5["flags"])
         # emptied corrections are not stored at all, so the stage keys of older projects stay as they were
         assert c.post(f"/icm/api/project/{pid}/decide/parts", json={"payload": dict(body, words={key: {w: {}}}, unit_cls={}, renames={}, units={key: {}})}, headers=H("alice")).status_code == 200
         assert not any(k in project.decision(pid, "parts") for k in ("words", "unit_cls", "renames", "units"))

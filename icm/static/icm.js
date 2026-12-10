@@ -141,7 +141,8 @@ const FLAG_FA = {
   chain_too_short: 'سندی با کمتر از دو راوی.', witness_without_chain: 'شاهدی بدون سند خوانا؛ فقط در گردآورنده‌اش لنگر شد (پیشنهاد کنار گذاشتنش در مرحله‌ی ۷ آمده است).',
   unknown_witness: 'شاهد انتخاب‌شده در نتایج جستجو نیست.', part_unused: 'یکی از اصلاح‌های فرازبندی به بخش یا شاهدی برمی‌گردد که در این هم‌ترازی نیست؛ به کار نرفت.', no_chain: 'برای این شاهد سندی خوانده نشد.',
   unit_unused: 'یکی از اصلاح‌های واحدها به واحد، واژه یا شاهدی برمی‌گردد که در این هم‌ترازی نیست؛ به کار نرفت.',
-  unit_constant: 'واحدی که نگه داشته یا ساخته‌اید در همه‌ی شاهدها یک حالت دارد؛ به مدل نمی‌رود.' };
+  unit_constant: 'واحدی که نگه داشته یا ساخته‌اید در همه‌ی شاهدها یک حالت دارد؛ به مدل نمی‌رود.',
+  alts_unused: 'یکی از بخش‌هایی که گونه‌ی هم کرده بودید در این هم‌ترازی نیست.', alts_both: 'شاهدی دو تا از بخش‌هایی را دارد که گونه‌ی هم کرده‌اید؛ در آن واحد «نامعلوم» شمرده شد.' };
 /* a flag's text; the two about the size of the search carry their numbers (older stage files only in the English message) and, on step 2, what the candidates are */
 const flagText = (f, S) => {
   const m = /^(\d+) candidates(?:; the (\d+) with)?/.exec(f.message || '');
@@ -686,7 +687,15 @@ const panels = {
     const units = A.units.map((u, k) => ({ ...u, k, cols: u.cols !== undefined ? u.cols : unitCols(u) }));
     const colUnits = {};
     units.forEach(u => { if (u.cols) for (let j = u.cols[0]; j <= u.cols[1]; j++) (colUnits[`${u.clause}|${j}`] ||= []).push(u.k); });
-    const clauseUnit = {}; units.forEach(u => { if (u.unit_kind === 'clause') clauseUnit[u.clause] = u.k; });
+    const clauseUnit = {}; units.forEach(u => { if (u.unit_kind === 'clause') clauseUnit[u.clause] = u.k; else if (u.unit_kind === 'region') u.clauses.forEach(i => { clauseUnit[i] = u.k; }); });
+    /* parts that are alternatives of each other: a region (A.regions, alignment stage 10); the user joins or separates them (parts.alts) */
+    const regions = A.regions || [], regionOf = {};
+    regions.forEach(r => r.clauses.forEach(i => { regionOf[i] = r; }));
+    const has = (ci, wid) => (A.segments[`${ci}|${wid}`] || {}).state === 'present';
+    const altNo = cl => regionOf[cl.i] ? regionOf[cl.i].clauses.indexOf(cl.i) + 1 : 0;
+    const otherAlt = (cl, wid) => !regionOf[cl.i] || has(cl.i, wid) ? 0 : regionOf[cl.i].clauses.findIndex(i => has(i, wid)) + 1;     // the alternative this witness has instead
+    const shown = [];       // the parts as shown: the alternatives of a region side by side, where its first one stands
+    A.clauses.forEach(cl => { if (!shown.includes(cl)) shown.push(...(regionOf[cl.i] ? regionOf[cl.i].clauses.map(i => A.clauses.find(x => x.i === i)) : [cl])); });
     const cname = cl => cl.kind === 'seed' ? clauseRaw(S, cl.i) : cl.text;
     const hadith = wid => wid === S.seed.wid ? S.seed : S.candidates.find(x => x.wid === wid || (x.copies || []).includes(wid));
     let view = pref('icm.alview', 'one'), onlyDiff = pref('icm.aldiff', '0') === '1', pick = null;
@@ -717,6 +726,8 @@ const panels = {
       }
       const n = Math.max(keep.length, 1);
       const on = pick !== null && clauseUnit[cl.i] === pick;
+      const alt = otherAlt(cl, w.wid);
+      if (alt) return [el('td', { class: 'alt sep' + (on ? ' pk' : ''), style: hu, colspan: n, title: `این شاهد در این جا گونه‌ی ${fa(alt)} را دارد` }, `گونه‌ی ${fa(alt)}`)];
       if (sg.state === 'present' && sg.tokens && sg.tokens.length)
         return [el('td', { class: 'same sep' + (on ? ' pk' : '') + (sg.user ? ' usr' : ''), style: hu, colspan: n }, sg.tokens.join(' '))];
       const why = sg.user ? (sg.state === 'absent' ? 'ندارد (دستی)' : 'نامعلوم (دستی)') : w.marker != null && sg.state !== 'present' ? 'خلاصه‌شده' : sg.state === 'absent' ? 'نیامده' : 'نامعلوم';
@@ -743,25 +754,73 @@ const panels = {
       canEdit && !srcs.includes(w.wid) ? el('button', { class: 'xw', title: 'کنار گذاشتن این شاهد', 'aria-label': 'کنار گذاشتن ' + (w.title || w.wid), onclick: ev => dropWit(ev, w) }, '×') : null,
       el('span', { class: 'dot ' + w.cls }), `${fa(i)}. ${w.title || w.wid}`, w.ref ? el('span', { class: 'refb' }, ` «${w.ref.marker}»`) : null,
       el('span', { class: 'small muted' }, w.death ? ' ف ' + fa(w.death) : ''));
-    const table = (cls, rows) => {
+    const table = (cls, rows, boxed) => {          // boxed: inside a region's own box, which already says the parts are alternatives
       const keeps = cls.map(keepOf);
-      const head1 = el('tr', { class: 'b' }, el('th', { class: 'nm', rowspan: 2 }, 'شاهد ↓ / بخش ←'),
+      const top = !boxed && cls.some(cl => regionOf[cl.i]);
+      const corner = () => el('th', { class: 'nm', rowspan: top ? 3 : 2 }, 'شاهد ↓ / بخش ←');
+      const head0 = !top ? null : el('tr', { class: 'r' }, corner(), cls.map((cl, n) => {
+        const r = regionOf[cl.i];
+        if (r && n && regionOf[cls[n - 1].i] === r) return null;
+        const span = cls.reduce((sum, x, m) => sum + (m === n || (r && regionOf[x.i] === r) ? Math.max(keeps[m].length, 1) : 0), 0);
+        return r ? el('th', { class: 'region sep', style: `--h:${hue(r.clauses[0])}`, colspan: span }, el('span', { class: 'rhead' }, regionHead(r))) : el('th', { colspan: span });
+      }));
+      const head1 = el('tr', { class: 'b' }, top ? null : corner(),
         cls.map((cl, n) => el('th', { class: 'band' + (pick !== null && clauseUnit[cl.i] === pick ? ' pk' : ''), style: `--h:${hue(cl.i)}`, colspan: Math.max(keeps[n].length, 1), title: cname(cl) },
-          `${fa(cl.i + 1)}${cl.kind === 'extra' ? ' (افزوده)' : ''} `, el('span', { class: 'ar' }, short(cname(cl), Math.max(8, 4 * keeps[n].length))),
-          clauseUnit[cl.i] !== undefined ? ubadge(clauseUnit[cl.i]) : null,
+          `${altNo(cl) ? `گونه‌ی ${fa(altNo(cl))}: ` : ''}${fa(cl.i + 1)}${cl.kind === 'extra' ? ' (افزوده)' : ''} `, el('span', { class: 'ar' }, short(cname(cl), Math.max(8, 4 * keeps[n].length))),
+          clauseUnit[cl.i] !== undefined && !regionOf[cl.i] ? ubadge(clauseUnit[cl.i]) : null,
           cl.key && !STATIC ? el('button', { class: 'ub', title: 'بازبینی و اصلاح جای این بخش در شاهدها', onclick: ev => { ev.stopPropagation(); partModal(cl, A, S, c, pd, cname); } }, '✎') : null)));
       const head2 = el('tr', { class: 'u' }, cls.flatMap((cl, n) => keeps[n].length
         ? keeps[n].map(j => el('th', { class: j === keeps[n][0] ? 'sep' : '', style: `--h:${hue(cl.i)}`, onclick: umode && cl.key ? () => pickCol(cl, j) : null }, (colUnits[`${cl.i}|${j}`] || []).map(ubadge)))
         : el('th', { class: 'sep', style: `--h:${hue(cl.i)}` }, onlyDiff && grid[cl.i] && grid[cl.i].columns.length ? el('span', { class: 'small muted' }, 'یکسان') : '')));
-      return el('div', { class: 'grid-wrap', style: 'max-height:76vh' }, el('table', { class: 'altab' + (umode ? ' pickc' : '') }, el('thead', {}, head1, head2),
+      return el('div', { class: 'grid-wrap', style: 'max-height:76vh' }, el('table', { class: 'altab' + (umode ? ' pickc' : '') + (top ? ' hasr' : '') }, el('thead', {}, head0, head1, head2),
         el('tbody', {}, rows.map(([w, i]) => el('tr', { class: srcs.includes(w.wid) ? 'seed' : '' }, nameCell(w, i),
-          cls.flatMap((cl, n) => keeps[n].length || !(grid[cl.i] && grid[cl.i].columns.length) ? cellsOf(cl, w, keeps[n])
+          cls.flatMap((cl, n) => keeps[n].length || !(grid[cl.i] && grid[cl.i].columns.length) || otherAlt(cl, w.wid) ? cellsOf(cl, w, keeps[n])
             : [el('td', { class: 'same sep', style: `--h:${hue(cl.i)}` }, grid[cl.i].witnesses.includes(w.wid) ? '=' : '')]))))));
+    };
+    const savedAlts = { join: (pd.alts || {}).join || [], apart: (pd.alts || {}).apart || [] };
+    const saveAlts = async (fn, note) => { await saveParts(c.pid, d => ({ alts: fn({ join: d.alts.join || [], apart: d.alts.apart || [] }) }), note); reloadAt(c.pid, 'alignment'); };
+    const touches = (g, keys) => g.some(k => keys.includes(k));
+    const separate = r => saveAlts(a => ({ join: a.join.filter(g => !touches(g, r.keys)), apart: [...a.apart, r.keys] }), 'separate alternatives');
+    const regionHead = r => {
+      const u = units.find(x => x.unit_kind === 'region' && x.ukey === r.id);
+      const parted = savedAlts.apart.some(g => r.keys.every(k => g.includes(k))) && !savedAlts.join.some(g => touches(g, r.keys));      // saved, not run yet
+      return [el('b', {}, `بخش جایگزین: ${fa(r.clauses.length)} گونه${r.by === 'user' ? ' (دستی)' : ''} `), u ? ubadge(u.k) : null,
+        parted ? el('span', { class: 'small' }, ' با «اجرا» جدا می‌شود')
+          : canEdit ? el('button', { class: 'small', title: 'این‌ها گونه‌های یک بخش نیستند: هر کدام بخشی جدا شود', onclick: ev => { ev.stopPropagation(); separate(r); } }, 'جدا کردن') : null];
+    };
+    /* make parts the alternatives of one region by hand; undo the separations made before */
+    const joinModal = () => {
+      const chosen = new Set(), preview = el('div'), ok = el('button', { class: 'primary' }, 'گونه‌های یک بخش شوند');
+      const picked = () => A.clauses.filter(cl => chosen.has(cl.key));
+      const draw = () => {
+        const cls = picked();
+        ok.disabled = cls.length < 2 || cls.length > 5;
+        preview.replaceChildren(cls.length < 2 ? el('p', { class: 'small muted' }, 'دست‌کم دو و حداکثر پنج بخش را تیک بزنید.')
+          : el('table', { class: 'small' }, el('tr', {}, el('th', {}, 'شاهد'), el('th', {}, 'کدام گونه را دارد')),
+            W.map(w => {
+              const hs = cls.map((cl, k) => has(cl.i, w.wid) ? k : -1).filter(k => k >= 0);
+              const lacks = w.marker == null && cls.every(cl => (A.segments[`${cl.i}|${w.wid}`] || {}).state === 'absent');
+              return el('tr', {}, el('td', {}, names[w.wid]), el('td', {}, hs.length === 1 ? `گونه‌ی ${fa(hs[0] + 1)}` : hs.length ? el('span', { class: 'warn' }, 'بیش از یکی (نامعلوم می‌شود)') : lacks ? 'ندارد' : el('span', { class: 'muted' }, 'نامعلوم')));
+            })));
+      };
+      ok.onclick = () => { const keys = picked().map(cl => cl.key);
+        saveAlts(a => ({ join: [...a.join.filter(g => !touches(g, keys)), keys], apart: a.apart.filter(g => g.filter(k => keys.includes(k)).length < 2) }), 'join alternatives'); };
+      draw();
+      const partName = k => { const cl = A.clauses.find(x => x.key === k); return cl ? short(cname(cl), 40) : short(k.slice(2), 40); };
+      modal(el('div', {}, el('h3', { class: 'mt0' }, 'بخش‌های جایگزین', help('step3.alts', false, true)),
+        el('p', { class: 'small muted' }, 'بخش‌هایی را تیک بزنید که صورت‌های گوناگونِ یک جای متن‌اند: هر شاهد یکی از آن‌ها را دارد. اختلاف واژه‌های درون هر گونه جدا می‌ماند.'),
+        shown.filter(cl => cl.key).map(cl => el('label', { class: 'small', style: 'display:block' }, el('input', { type: 'checkbox', onchange: ev => { if (ev.target.checked) chosen.add(cl.key); else chosen.delete(cl.key); draw(); } }),
+          ' ', swatch(cl.i), ' ', el('span', { class: 'ar' }, short(cname(cl), 70)))),
+        preview,
+        el('div', { class: 'toolbar' }, ok, el('span', { class: 'small muted' }, 'پس از ذخیره، هم‌ترازی و مرحله‌های بعد را با «اجرا» دوباره بسازید.')),
+        savedAlts.apart.length ? [el('h4', {}, 'جداکرده‌های شما'), savedAlts.apart.map(g => el('div', { class: 'toolbar' }, el('span', { class: 'ar small' }, g.map(partName).join(' / ')),
+          el('button', { class: 'small', onclick: () => saveAlts(a => ({ join: a.join, apart: a.apart.filter(x => !sameJ(x, g)) }), 'undo separation') }, 'بازگشت به تشخیص خودکار')))] : null));
     };
     const ubadge = k => el('button', { class: 'ub' + (pick === k ? ' on' : ''), title: unitTitle(units[k]), onclick: ev => { ev.stopPropagation(); setPick(pick === k ? null : k); } }, fa(k + 1));
     const unitTitle = u => `واحد ${fa(u.k + 1)}: ${UKIND(u)} — ` + u.labels.map((l, i) => `${ulab(l)} ${fa(Object.values(u.states).filter(v => v === i).length)}`).join('، ');
 
     const pickBox = el('div', { class: 'pickbox' }), body = el('div');
+    const uswatch = u => u.unit_kind === 'region' ? u.clauses.map(swatch) : swatch(u.clause);
     const setPick = k => {
       pick = k; drawBody(); drawPick(); drawUnits();
       if (k !== null) {     // scroll the grid (not the page) to the unit's column, then show the unit's box
@@ -777,25 +836,36 @@ const panels = {
       const groups = u.labels.map((l, i) => [ulab(l), Object.keys(u.states).filter(w => u.states[w] === i)]);
       const na = Object.keys(u.states).filter(w => u.states[w] < 0);
       pickBox.replaceChildren(el('div', { class: 'help', style: `--h:${hue(u.clause)}` },
-        el('div', { class: 'toolbar m0' }, swatch(u.clause), el('b', {}, `واحد ${fa(u.k + 1)}: ${UKIND(u)}`), el('span', { class: 'ar' }, uwhere(u, A)), el('span', { class: 'grow' }), el('button', { class: 'small', onclick: () => setPick(null) }, 'بستن')),
+        el('div', { class: 'toolbar m0' }, uswatch(u), el('b', {}, `واحد ${fa(u.k + 1)}: ${UKIND(u)}`), el('span', { class: 'ar' }, uwhere(u, A)), el('span', { class: 'grow' }), el('button', { class: 'small', onclick: () => setPick(null) }, 'بستن')),
         groups.map(([l, ws]) => el('div', { class: 'small' }, el('b', { class: 'ar' }, l), ` (${fa(ws.length)}): `, ws.map(w => names[w]).join('، '))),
         na.length ? el('div', { class: 'small muted' }, `نامعلوم (${fa(na.length)}): `, na.map(w => names[w]).join('، ')) : null));
     };
+    const lackNames = rows => {          // the witnesses without a part, grouped by why
+      const by = {};
+      rows.forEach(([w, i, cis]) => { const abs = cis.every(ci => (A.segments[`${ci}|${w.wid}`] || {}).state === 'absent'); const k = w.marker != null ? 'خلاصه‌شده' : abs ? 'نیامده' : 'نامعلوم'; (by[k] ||= []).push(`${fa(i)}. ${w.title || w.wid}`); });
+      return Object.entries(by).map(([k, ns]) => el('div', { class: 'small muted' }, `${k} در ${fa(ns.length)} شاهد: `, ns.join('، ')));
+    };
+    const partBox = (cl, rows, boxed) => {
+      const g = grid[cl.i], holds = rows.filter(([w]) => g && g.columns.length ? g.witnesses.includes(w.wid) : has(cl.i, w.wid));
+      return el('div', { class: 'cardbox', style: `--h:${hue(cl.i)};border-inline-start:5px solid hsl(var(--h) var(--k-s) var(--k-l))` },
+        el('div', { class: 'toolbar', style: 'margin:0 0 6px' }, swatch(cl.i), boxed ? el('b', {}, `گونه‌ی ${fa(altNo(cl))}:`) : null, el('b', { class: 'ar' }, cname(cl)), cl.kind === 'extra' ? el('span', { class: 'chip partial' }, `بخش افزوده، در ${fa(cl.support)} شاهد`) : null,
+          clauseUnit[cl.i] !== undefined && !boxed ? ubadge(clauseUnit[cl.i]) : null, el('span', { class: 'small muted' }, `در ${fa(holds.length)} شاهد`),
+          cl.key ? el('span', { class: 'chip ' + partStatus(cl, pd, W).k }, partStatus(cl, pd, W).t) : null,
+          cl.key && !STATIC ? el('button', { class: 'small', onclick: () => partModal(cl, A, S, c, pd, cname) }, c.can ? 'بازبینی و اصلاح' : 'دیدن') : null),
+        holds.length ? table([cl], holds, boxed) : null,
+        boxed ? null : lackNames(rows.filter(r => !holds.includes(r)).map(([w, i]) => [w, i, [cl.i]])));
+    };
     const drawBody = () => {
       const rows = W.map((w, i) => [w, i]);
-      if (view === 'one') { body.replaceChildren(table(A.clauses, rows)); return; }
-      body.replaceChildren(...A.clauses.map(cl => {
-        const g = grid[cl.i], holds = rows.filter(([w]) => { const sg = A.segments[`${cl.i}|${w.wid}`] || {}; return g && g.columns.length ? g.witnesses.includes(w.wid) : sg.state === 'present'; });
-        const rest = rows.filter(r => !holds.includes(r)), by = {};
-        rest.forEach(([w, i]) => { const sg = A.segments[`${cl.i}|${w.wid}`] || {}; const k = w.marker != null ? 'خلاصه‌شده' : sg.state === 'absent' ? 'نیامده' : 'نامعلوم'; (by[k] ||= []).push(`${fa(i)}. ${w.title || w.wid}`); });
-        return el('div', { class: 'cardbox', style: `--h:${hue(cl.i)};border-inline-start:5px solid hsl(var(--h) var(--k-s) var(--k-l))` },
-          el('div', { class: 'toolbar', style: 'margin:0 0 6px' }, swatch(cl.i), el('b', { class: 'ar' }, cname(cl)), cl.kind === 'extra' ? el('span', { class: 'chip partial' }, `بخش افزوده، در ${fa(cl.support)} شاهد`) : null,
-            clauseUnit[cl.i] !== undefined ? ubadge(clauseUnit[cl.i]) : null, el('span', { class: 'small muted' }, `در ${fa(holds.length)} شاهد`),
-            cl.key ? el('span', { class: 'chip ' + partStatus(cl, pd, W).k }, partStatus(cl, pd, W).t) : null,
-            cl.key && !STATIC ? el('button', { class: 'small', onclick: () => partModal(cl, A, S, c, pd, cname) }, c.can ? 'بازبینی و اصلاح' : 'دیدن') : null),
-          holds.length ? table([cl], holds) : null,
-          Object.entries(by).map(([k, ns]) => el('div', { class: 'small muted' }, `${k} در ${fa(ns.length)} شاهد: `, ns.join('، '))));
-      }));
+      if (view === 'one') { body.replaceChildren(table(shown, rows)); return; }
+      body.replaceChildren(...shown.map(cl => {
+        const r = regionOf[cl.i];
+        if (!r) return partBox(cl, rows);
+        if (cl.i !== r.clauses[0]) return null;
+        return el('div', { class: 'regionbox', style: `--h:${hue(cl.i)}` }, el('div', { class: 'toolbar m0' }, regionHead(r)),
+          r.clauses.map(i => partBox(A.clauses.find(x => x.i === i), rows, true)),
+          lackNames(rows.filter(([w]) => !r.clauses.some(i => has(i, w.wid))).map(([w, i]) => [w, i, r.clauses])));
+      }).filter(Boolean));
     };
     const unitsBox = el('div');
     /* a presence unit is either an addition (gaining the words is likely, losing them unlikely) or an omission: the model's rate class */
@@ -844,7 +914,7 @@ const panels = {
             return el('tr', { class: (inm && pick === u.k ? 'on ' : '') + (on ? '' : 'off'), onclick: inm ? () => setPick(pick === u.k ? null : u.k) : null, title: inm ? 'نمایش در جدول هم‌ترازی' : '' },
               el('td', { onclick: ev => ev.stopPropagation() }, el('input', { type: 'checkbox', checked: on, disabled: !usable(x), 'aria-label': 'این واحد به مدل برود', title: x.st === 'constant' ? 'همه‌ی شاهدها در این واحد یک حالت دارند؛ به مدل نمی‌رود' : '',
                 onchange: ev => { setWant(x, ev.target.checked); drawUnits(); } })),
-              el('td', {}, inm ? ubadge(u.k) : ''), el('td', {}, swatch(u.clause)), el('td', { class: 'small' }, UKIND(u), unitChips(u)), el('td', { class: 'ar' }, uwhere(u, A)),
+              el('td', {}, inm ? ubadge(u.k) : ''), el('td', {}, uswatch(u)), el('td', { class: 'small' }, UKIND(u), unitChips(u)), el('td', { class: 'ar' }, uwhere(u, A)),
               el('td', {}, u.labels.map((l, i) => el('span', { class: 'st', style: `--h:${hue(u.clause)}` }, el('span', { class: 'ar' }, ulab(l)), ' ', fa(Object.values(u.states).filter(v => v === i).length))),
                 nNA ? el('span', { class: 'small muted' }, ` نامعلوم ${fa(nNA)}`) : null),
               el('td', {}, el('span', { class: 'chip ' + stc }, stt), cid(x) in want ? el('span', { class: 'small accent' }, on ? ' ← می‌رود' : ' ← نمی‌رود') : null),
@@ -878,7 +948,7 @@ const panels = {
             g.witnesses.map(w => el('tr', {}, el('td', {}, names[w] || w), el('td', { class: 'ar' }, seqs[w] == null ? el('span', { class: 'muted' }, 'بیرون از متن این شاهد') : seqs[w].length ? seqs[w].join(' ') : '·'),
               el('td', {}, pv.st[w] < 0 ? el('span', { class: 'muted' }, 'نامعلوم') : ulab(pv.labels[pv.st[w]]))))),
           kind === 'lexical' && pv.labels.length < 2 || kind === 'presence' && new Set(Object.values(pv.st).filter(v => v >= 0)).size < 2
-            ? el('p', { class: 'small warn' }, 'همه‌ی شاهدها در این ستون‌ها یک حالت دارند؛ چنین واحدی به مدل نمی‌رود.') : null);
+            ? el('p', { class: 'small warn' }, 'همه‌ی شاهدها در این ستون‌ها یک حالت دارند؛ چنین واحدی به مدل نمی‌رود.') : '');
         ok.disabled = !Object.keys(anchors).length;
       };
       ok.onclick = async () => {
@@ -903,9 +973,10 @@ const panels = {
       const wids = [...new Set([...Object.keys(u.states), ...Object.keys(pend.states)])].filter(w => names[w]);
       const NA = '\u0001na', NEW = '\u0001new', body = el('div'), ok = el('button', { class: 'primary' }, 'ذخیره');
       const row = w => {
-        const sg = A.segments[`${u.clause}|${w}`] || {}, st = u.states[w], cur = pend.states[w];
+        const ci = u.unit_kind === 'region' ? u.clauses.find(i => has(i, w)) ?? u.clause : u.clause;
+        const sg = A.segments[`${ci}|${w}`] || {}, st = u.states[w], cur = pend.states[w];
         const sel = el('select', { 'aria-label': 'حالت ' + names[w] }, el('option', { value: '' }, 'خودکار'), el('option', { value: NA }, 'نامعلوم'),
-          u.labels.filter(l => l !== '*other*').map(l => el('option', { value: 'L:' + l }, ulab(l))), u.kind === 'presence' ? null : el('option', { value: NEW }, 'حالت تازه…'));
+          u.labels.filter(l => l !== '*other*').map(l => el('option', { value: 'L:' + l }, ulab(l))), u.kind === 'presence' || u.unit_kind === 'region' ? null : el('option', { value: NEW }, 'حالت تازه…'));
         const inp = el('input', { type: 'text', size: 12, dir: 'rtl', class: 'ar', placeholder: 'حالت تازه' });
         const isNew = typeof cur === 'string' && !u.labels.includes(cur);
         sel.value = !(w in pend.states) ? '' : cur === null ? NA : isNew ? NEW : 'L:' + cur;
@@ -925,7 +996,7 @@ const panels = {
       const draw = () => {
         body.replaceChildren(
           el('p', { class: 'small muted' }, 'اینجا فقط حالت هر شاهد در این واحد را درست می‌کنید. اینکه واحد به مدل برود یا نه را با تیک «در مدل» در جدول واحدها تعیین کنید.'),
-          manual ? el('div', { class: 'toolbar' }, el('button', { class: 'small', onclick: () => saveUnits([[key, ukey, e => Object.keys(e).forEach(k => delete e[k])]], `delete unit ${ukey}`) }, 'حذف این واحدِ دستی')) : null,
+          manual && u.unit_kind !== 'region' ? el('div', { class: 'toolbar' }, el('button', { class: 'small', onclick: () => saveUnits([[key, ukey, e => Object.keys(e).forEach(k => delete e[k])]], `delete unit ${ukey}`) }, 'حذف این واحدِ دستی')) : '',
           el('table', { class: 'small' }, el('tr', {}, ...['شاهد', u.cols ? 'واژه‌ها در ستون‌های واحد' : 'متن', 'حالت کنونی', 'حالت دستی'].map(t => el('th', {}, t))), wids.map(row)));
       };
       ok.disabled = true;
@@ -943,9 +1014,10 @@ const panels = {
       seg([['one', 'همه‌ی بخش‌ها در یک جدول'], ['parts', 'هر بخش جدا']], view, k => { view = k; setPref('icm.alview', k); drawTools(); drawBody(); }),
       el('label', { class: 'small' }, el('input', { type: 'checkbox', checked: onlyDiff, onchange: ev => { onlyDiff = ev.target.checked; setPref('icm.aldiff', onlyDiff ? '1' : '0'); drawBody(); } }), ' فقط ستون‌هایی که اختلاف دارند'),
       el('span', { class: 'small muted' }, 'راهنما: '), el('span', { class: 'lg same', style: `--h:${hue(0)}` }, 'مثل واژه‌ی رایج حدیث‌ها'), el('span', { class: 'lg diff', style: `--h:${hue(0)}` }, 'واژه‌ی دیگر'),
-      el('span', { class: 'lg ins', style: `--h:${hue(0)}` }, 'افزوده'), el('span', { class: 'lg om' }, '· افتاده'), el('span', { class: 'lg miss' }, 'بخش نیامده'), ubadgeDemo(),
+      el('span', { class: 'lg ins', style: `--h:${hue(0)}` }, 'افزوده'), el('span', { class: 'lg om' }, '· افتاده'), el('span', { class: 'lg miss' }, 'بخش نیامده'), regions.length ? el('span', { class: 'lg alt' }, 'گونه‌ی دیگر') : '', ubadgeDemo(),
       ...[canEdit && A.clauses.length && A.clauses[0].key ? el('button', { class: 'small', title: 'یک واحد تغییر را خودتان روی چند ستون از جدول تعریف کنید (ستون نخست و واپسین را می‌زنید)',
         onclick: () => { umode = !umode; uanc = null; drawTools(); drawBody(); } }, umode ? 'لغو تعریف واحد' : '+ واحد تازه') : null,
+      canEdit && A.regions && A.clauses.length > 1 && A.clauses[0].key ? el('button', { class: 'small', title: 'چند بخش را گونه‌های یک بخش کنید (هر شاهد یکی از آن‌ها را دارد)', onclick: joinModal }, '+ بخش‌های جایگزین') : null,
       umode ? el('span', { class: 'small accent' }, uanc ? 'اکنون ستون واپسین واحد را بزنید (در همان بخش).' : 'ستون نخست واحد را در جدول بزنید.') : null].filter(Boolean));
     drawTools(); drawBody(); drawUnits();
 
@@ -956,6 +1028,7 @@ const panels = {
             el('li', {}, 'جای هر بخش در متن هر شاهد جداگانه پیدا شد، بی‌توجه به ترتیب؛ پس شاهدی که بندها را جابه‌جا آورده هم درست هم‌تراز می‌شود. عبارت‌هایی مثل «قال رسول الله صلی الله علیه وآله» جزو بخش شمرده نمی‌شوند.'),
             el('li', {}, 'تکه‌ای که در هیچ‌یک از حدیث‌های فهرست نیست ولی دست‌کم دو شاهد آن را دارند، «بخش افزوده» شد. تکه‌هایی که فقط یک شاهد دارد پایین‌تر فهرست شده‌اند.'),
             el('li', {}, 'واژه‌های هر بخش در همه‌ی شاهدهای دارای آن بخش با هم هم‌تراز شد (هم‌ترازی چندگانه با یک دور بازبینی برای هر ردیف). واژه‌هایی که فقط در «و/ف/ال» فرق دارند یکسان شمرده می‌شوند، «و» جدانوشته به واژه‌ی بعدش چسبانده می‌شود، و عددها (ستة، سبعة، خمسة…) در یک ستون می‌آیند.'),
+            el('li', {}, 'بخش‌هایی که هیچ شاهدی دو تا از آن‌ها را با هم ندارد، در یک جای متن‌اند و هیچ شاهدی که متنش از آن‌جا می‌گذرد آشکارا از همه‌شان خالی نیست، «بخش جایگزین» شدند: گونه‌های یک بخش، کنار هم، هر کدام با هم‌ترازی واژه‌های خودش. اگر درست نیست «جدا کردن» را بزنید؛ با «+ بخش‌های جایگزین» خودتان هم می‌توانید بسازید.'),
             el('li', {}, 'خانه‌ی خالی پیش از نخستین یا پس از واپسین واژه‌ی یک شاهد یعنی متن آن شاهد آنجا کوتاه‌تر است؛ این «افتادگی» شمرده نمی‌شود. شاهدی که با «وساق الحدیث / بنحوه…» خلاصه شده، برای بخش‌هایی که نیاورده «نامعلوم» است.'),
             el('li', {}, 'شماره‌های کوچک بالای ستون‌ها واحدهای تغییرند (جدول پایین)؛ با زدن هر کدام، ستون‌ها و شاهدهای هر حالت نشان داده می‌شوند.')))], help('step3.alignment'),
         el('p', { class: 'muted small' }, `${fa(W.length)} شاهد (حدیث‌های فهرست و شاهدهایی که در مرحله‌ی ۳ انتخاب شدند)، ${fa(A.clauses.length)} بخش. هر ردیف یک شاهد است و از راست به چپ مثل متن خوانده می‌شود؛ هر ستون یک جایگاه واژه. رنگ هر گروه ستون همان رنگ بخش در مرحله‌ی ۲ و ۳ است. نام کتاب را بزنید تا متن کامل آن را ببینید.${c.can && !STATIC ? ' اگر هم‌ترازی خودکار یک واژه را درست نشاند (مثلاً واژه‌ای افزوده را به‌جای واژه‌ی دیگری گذاشته)، همان واژه را در جدول بزنید و بگویید «افزوده» است یا «متفاوت».' : ''}`),
@@ -967,6 +1040,7 @@ const panels = {
           el('p', {}, 'مدل شجره (مرحله‌ی ۸ و ۹) هم سندها را می‌بیند و هم این واحدها را. شاهدهایی که در واحدهای بیشتری حالتِ کم‌یاب مشترک دارند (مثلاً «سبعة» به جای «ستة» و پرسشِ «ومن هم یا رسول الله») به احتمال بیشتر از یک منبع یا یک راوی مشترک گرفته‌اند. پس این جدول همان چیزی است که متن‌ها در برآورد «قدیمی‌ترین منبع» می‌گویند.'),
           el('ul', {},
             el('li', {}, el('b', {}, 'حضور بخش: '), 'آیا شاهد این بخش را دارد؟ (دارد / ندارد)'),
+            el('li', {}, el('b', {}, 'بخش جایگزین: '), 'چند بخش که هر شاهد یکی از آن‌ها را دارد؛ هر گونه یک حالت.'),
             el('li', {}, el('b', {}, 'حضور واژه: '), 'چند واژه‌ی کنار هم که برخی شاهدها دارند و برخی نه.'),
             el('li', {}, el('b', {}, 'واژه‌ی جایگزین: '), 'در یک جایگاه، شاهدها واژه‌های مختلف دارند؛ هر واژه یک حالت.'),
             el('li', {}, el('b', {}, 'عدد: '), 'عددی که حدیث می‌گوید (۴، ۵، ۶، ۷…).')),
@@ -1865,7 +1939,7 @@ const panels = {
     const top = () => { const hd = document.querySelector('header.top'); host.style.setProperty('--rv-top', (hd && getComputedStyle(hd).position === 'sticky' ? hd.getBoundingClientRect().height : 0) + 'px'); };
     top(); addEventListener('resize', top);
     main.replaceChildren(host);
-    const align = A ? { seed: A.seed, sources: A.sources || [A.seed], clauses: A.clauses, grids: A.grids, witnesses: A.witnesses.map(w => w.wid), segments: A.segments } : null;
+    const align = A ? { seed: A.seed, sources: A.sources || [A.seed], clauses: A.clauses, regions: A.regions || [], grids: A.grids, witnesses: A.witnesses.map(w => w.wid), segments: A.segments } : null;
     const aside = A ? [...(A.private_variants || []), ...(A.dropped_units || []).map(u => ({ ...u, why: 'user' }))] : null;
     ICMResults.mount(host, D, { R, units: A && A.units, aside, texts, wits: A ? Object.fromEntries(A.witnesses.map(w => [w.wid, { cls: w.cls, ref: w.ref || null }])) : null, clauses: S ? S.clauses.map(x => x.text) : null, nodes: G && G.nodes, narratorCard, align,
       openHadith: wid => hadithModal(wid), help: popover, tab: qs.get('tab'), standalone: STATIC ? null : `${API}/project/${c.pid}/runs/${c.runId}/viewer`,
@@ -2105,7 +2179,7 @@ function partsHelp() {
 const sameJ = (a, b) => JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b);
 const partsBase = d => ({ seed: d.seed ?? null, seed_confirmed: d.seed_confirmed ?? null, join: d.join ?? null, cuts: d.cuts || {}, cuts_confirmed: d.cuts_confirmed || {}, extras_added: d.extras_added || [],
   extras_dropped: d.extras_dropped || [], slots: d.slots || {}, confirmed: d.confirmed || {},
-  words: d.words || {}, unit_cls: d.unit_cls || {}, units: d.units || {}, renames: d.renames || {}, chain: d.chain || {}, refs: d.refs || {} });   // refs: step 3, the text of each reference   // words, unit_cls, units: step 3 per-word corrections and edits of the variation units; renames, chain: step 4 name/term spans, places added/removed/re-bounded
+  words: d.words || {}, unit_cls: d.unit_cls || {}, units: d.units || {}, alts: d.alts || {}, renames: d.renames || {}, chain: d.chain || {}, refs: d.refs || {} });   // refs: step 3, the text of each reference   // words, unit_cls, units: step 3 per-word corrections and edits of the variation units; renames, chain: step 4 name/term spans, places added/removed/re-bounded
 /* the names that go into the tree with no identity (name only), as identity.resolve finds them: the cards of places with no
    drop, override, source link, choice or default */
 const undecidedKeys = (I, d) => {
@@ -2318,7 +2392,7 @@ function partStatus(cl, pd, W) {
 const PART_KIND = cl => cl.kind === 'seed' ? 'بخش حدیث‌ها' : cl.by === 'user' ? 'افزوده‌ی شما' : `افزوده‌ی خودکار، در ${fa(cl.support)} شاهد`;
 function alignPending(A, pd) {        /* corrections saved but not in this alignment yet (it is being recomputed) */
   const pin = A.parts_in || {}, f = k => (pd[k] && (Array.isArray(pd[k]) ? pd[k].length : Object.keys(pd[k]).length)) ? pd[k] : null;
-  return ['extras_dropped', 'extras_added', 'slots', 'words', 'unit_cls', 'units'].some(k => !sameJ(f(k), pin[k] || null));
+  return ['extras_dropped', 'extras_added', 'slots', 'words', 'unit_cls', 'units', 'alts'].some(k => !sameJ(f(k), pin[k] || null));
 }
 /* a word of the alignment grid: «افزوده» (an addition of this witness) or «متفاوت» (a variant of another witness's word).
    A word is named "<word>#<n>", the n-th time it stands in the witness's row (icm/align.py row_keys), as columns move between runs. */
@@ -2474,7 +2548,7 @@ const mkey = t => { if (t.length > 3 && 'وف'.includes(t[0])) t = t.slice(1); e
 function refTok(g, j, srcs) {   // what a cell is compared with: the commonest word of the hadiths of step 1's list in the column (with one hadith, its word), or in a part they lack the column's commonest word
   const common = ws => { const n = {}; ws.forEach(t => n[t] = (n[t] || 0) + 1);
     return Object.keys(n).sort((a, b) => n[b] - n[a] || (a < b ? -1 : 1))[0]; };      // a tie: the lower word, whichever hadith is which
-  if (g.kind === 'seed') return common(srcs.map(w => g.columns[j][w]).filter(t => t != null));
+  if (g.kind === 'seed' && srcs.some(w => g.witnesses.includes(w))) return common(srcs.map(w => g.columns[j][w]).filter(t => t != null));     // (an alternative none of them has: its own holders)
   return common(Object.values(g.columns[j]));
 }
 function inExtent(g, w, j) {
@@ -2485,7 +2559,7 @@ function unitCols(u) {          // stage files written before units carried thei
   const m = /^c\d+([ws])(\d+)/.exec(u.name);
   return m ? [+m[2], +m[2]] : null;
 }
-const UKIND = u => (u.unit_kind === 'clause' ? 'حضور بخش' : u.kind === 'presence' ? 'حضور واژه' : u.kind === 'numeric' ? 'عدد' : u.ortho ? 'املای دیگر' : 'واژه‌ی جایگزین') + (u.by === 'user' ? ' (دستی)' : '');
+const UKIND = u => (u.unit_kind === 'clause' ? 'حضور بخش' : u.unit_kind === 'region' ? 'بخش جایگزین' : u.kind === 'presence' ? 'حضور واژه' : u.kind === 'numeric' ? 'عدد' : u.ortho ? 'املای دیگر' : 'واژه‌ی جایگزین') + (u.by === 'user' ? ' (دستی)' : '');
 const ulab = l => ({ absent: 'ندارد', present: 'دارد', '*other*': 'دیگر' }[l] || (/^\d+$/.test(l) ? fa(l) : l));
 function uwhere(u, A) {
   if (u.unit_kind === 'clause') return short(A.clauses[u.clause].text, 40);

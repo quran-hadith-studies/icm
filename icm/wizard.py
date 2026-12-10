@@ -34,7 +34,7 @@ FIELDS = {
     ("parts", "cuts"): (2, 2), ("parts", "cuts_confirmed"): (2, 2), ("parts", "seed"): (2, 2), ("parts", "seed_confirmed"): (2, 2),
     ("parts", "join"): (2, 2), ("parts", "keep_ids"): (2, 2),
     ("parts", "extras_added"): (6, 6), ("parts", "extras_dropped"): (6, 6), ("parts", "slots"): (6, 6), ("parts", "confirmed"): (6, 6), ("parts", "refs"): (6, 6),
-    ("parts", "words"): (6, 6), ("parts", "unit_cls"): (6, 6), ("parts", "units"): (6, 6), ("parts", "renames"): (7, 7), ("parts", "chain"): (7, 7),
+    ("parts", "words"): (6, 6), ("parts", "unit_cls"): (6, 6), ("parts", "units"): (6, 6), ("parts", "alts"): (6, 6), ("parts", "renames"): (7, 7), ("parts", "chain"): (7, 7),
     ("selection", "selected"): (3, 6), ("selection", "reset"): (3, 6),
     ("narrators", "name"): (7, 7),
     ("phylogeny", "dates"): (8, 8), ("phylogeny", "chain_edits"): (8, 8), ("phylogeny", "deleted"): (8, 8),

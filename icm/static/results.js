@@ -79,7 +79,8 @@
     const U = k => ctx.units && ctx.units[k] && ctx.units[k].name === D.variants[k].name ? ctx.units[k] : null;
     const clauseOf = k => { const u = U(k); if (u && u.clause != null) return u.clause; const m = /^c(\d+)/.exec(D.variants[k].name); return m ? +m[1] : k; };
     const unitWords = k => { const n = D.variants[k].name; return CLAUSES[n] ? CLAUSES[n].fa : n.includes(':') ? n.slice(n.indexOf(':') + 1) : n; };
-    const unitName = k => CLAUSES[D.variants[k].name] ? CLAUSES[D.variants[k].name].fa : `بخش ${fa(clauseOf(k) + 1)}: ${unitWords(k)}`;
+    const isRegion = k => { const u = U(k); return !!u && u.unit_kind === 'region'; };       // which of several alternative parts
+    const unitName = k => CLAUSES[D.variants[k].name] ? CLAUSES[D.variants[k].name].fa : `${isRegion(k) ? 'بخش جایگزین' : 'بخش'} ${fa(clauseOf(k) + 1)}: ${unitWords(k)}`;
     const stateName = (k, j) => { const l = D.variants[k].labels[j]; return COUNT_FA[l] || ulab(l); };
     const presence = k => D.variants[k].n_states === 2 && D.variants[k].labels[0] === 'absent';
     const SITTA = D.variants.some(v => CLAUSES[v.name]);
@@ -301,7 +302,7 @@
       if (M) out.push(card('واحدهای اختلاف متن',
         'مدل متن‌ها را واژه به واژه نمی‌خواند؛ فقط همین واحدها را می‌بیند (مرحله‌ی ۳). هر شاهد در هر واحد یک حالت دارد؛ واحدی که همه در آن یکسان بودند یا اختلافش فقط در یک متن بود کنار رفته است. هر جا دو حالت در یک شاخه‌ی درخت با هم آمده‌اند، نشانه‌ای است که آن شاخه متن را از یک منبع گرفته است.',
         `<div class="scroll"><table class="rvt"><thead><tr><th>#</th><th>واحد</th><th>نوع</th><th>حالت‌ها (شمار شاهد)</th><th class="n">نامعلوم</th></tr></thead><tbody>
-          ${D.variants.map((v, k) => `<tr><td class="n">${fa(k + 1)}</td><td class="ar">${esc(unitName(k))}</td><td>${KIND_FA[presence(k) ? 'presence' : v.cls] || esc(v.cls || '')}</td>
+          ${D.variants.map((v, k) => `<tr><td class="n">${fa(k + 1)}</td><td class="ar">${esc(unitName(k))}</td><td>${isRegion(k) ? 'بخش جایگزین' : KIND_FA[presence(k) ? 'presence' : v.cls] || esc(v.cls || '')}</td>
             <td style="--h:${hue(clauseOf(k))}">${v.labels.map((l, j) => `<span class="tag cl ar" title="${esc(ustat[k].by[j].map(ai => ATT[ai].collection).join('، '))}">${esc(stateName(k, j))} (${fa(ustat[k].by[j].length)})</span>`).join('')}</td>
             <td class="n">${fa(ustat[k].na.length)}</td></tr>`).join('')}</tbody></table></div>
           ${aside.length ? `<details class="aside"><summary class="small">${fa(aside.length)} واحد دیگر کنار گذاشته شد: ${Object.entries(asideBy).map(([w, us]) => `${ASIDE[w] || esc(w)} ${fa(us.length)}`).join('، ')}</summary>
@@ -623,7 +624,8 @@
         const words = x < 0 ? null : presence(k) ? (x === 1 ? unitWords(k) : null) : D.variants[k].labels[x];
         const num = u && u.kind === 'numeric' && words && NUMW[words] ? NUMW[words].split(' ') : null;
         const re = !words || CLAUSES[D.variants[k].name] ? null : num ? altRe(num) : wordsRe(words);
-        if (u && u.unit_kind === 'clause' && x === 1) { for (let j = 0; j < cp.length; j++) if (cl[j] === u.clause) un[j] = true; }
+        const whole = !u ? null : u.unit_kind === 'clause' && x === 1 ? u.clause : u.unit_kind === 'region' && x >= 0 ? u.clauses[x] ?? -2 : null;      // a whole part to mark
+        if (whole !== null) { for (let j = 0; j < cp.length; j++) if (cl[j] === whole) un[j] = true; }
         else if (re) {
           const s = cp.join(''), c0 = clauseOf(k), want = m => { const ci = cl[Array.from(s.slice(0, m.index)).length]; return ci === c0; };
           const ms = [...s.matchAll(re)], pick = ms.filter(want).length ? ms.filter(want) : ms;
