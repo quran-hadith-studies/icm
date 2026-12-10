@@ -364,7 +364,7 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/i
     @r.get("/api/project/{pid}/runs/{run}/{stage}")
     def run_stage(pid: str, run: str, stage: str):
         _project(pid)
-        if stage not in STAGES | {"viz", "results"}:
+        if stage not in STAGES | {"viz", "results", "motifs", "pick"}:
             raise HTTPException(404)
         out = serve.stage(pid, run, stage)
         if out is None:
@@ -505,6 +505,31 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/i
         body = await request.json()
         payload = _validate(step, body.get("payload") or {}, pid, p)
         return dict(version=_write_decision(u, p, pid, step, payload, str(body.get("note", ""))))
+
+    @r.post("/api/project/{pid}/pick")
+    async def pick(request: Request, pid: str):
+        """The researcher's candidate: which of a run's suggested trees (``viz.suggested``) they are examining.
+        ``tree: null`` goes back to the model's own result. Kept per analysis in the ``phylogeny`` decision; it enters
+        no stage key, so nothing becomes out of date."""
+        u, p = own_project(request, pid)
+        body = await request.json()
+        run, tree = body.get("run"), body.get("tree")
+        if run != "current" and run not in {x["run"] for x in project.runs(pid)}:
+            raise HTTPException(404, "no such run")
+        key = project.run_hashes(pid, run).get("infer")
+        done = project.stage_get(pid, "infer", key) if key else None
+        ids = {t.get("id") for t in ((done or {}).get("viz") or {}).get("suggested") or []}
+        if not done or (tree is not None and tree not in ids):
+            raise HTTPException(400, "this tree is not among the suggestions of that analysis")
+        prev = {k: v for k, v in (project.decision(pid, "phylogeny") or {}).items() if k not in wizard.META}
+        picks = {k: v for k, v in (prev.pop("picks", None) or {}).items() if k != key}
+        if tree is not None:
+            picks[key] = tree
+        if picks:
+            prev["picks"] = picks
+        n = project.add_decision(pid, "phylogeny", prev, u["username"], "candidate tree chosen" if tree else "candidate tree cleared")
+        wizard.touch(pid)
+        return dict(ok=True, version=n, tree=tree)
 
     BUSY = "این پروژه هم‌اکنون در حال محاسبه است"
 
@@ -857,6 +882,9 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/i
             if compute not in ("browser", "helper", "server"):
                 raise HTTPException(400, "unknown compute mode")
             out = dict(dates=dates, chain_edits=edits, preset=preset, compute=compute)
+            kept = (project.decision(pid, "phylogeny") or {}).get("picks")      # only /pick changes the chosen trees
+            if kept:
+                out["picks"] = kept
             if pl.get("build"):                          # step 5 orders the tree of exactly this graph key
                 if pl["build"] != p.get("graph_hash"):
                     raise HTTPException(409, "the graph changed; build the one on screen")

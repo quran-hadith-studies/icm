@@ -1888,8 +1888,8 @@ const panels = {
           !c.readonly ? [el('a', { href: BASE + stepUrl(c.pid, null, 'narrators'), onclick: ev => { ev.preventDefault(); go(stepUrl(c.pid, null, 'narrators')); } }, 'به مرحله‌ی ۷ (راویان) برگردید'), '.'] : null)));
     }
     /* the parts not yet confirmed (step 3) and the seed's segmentation (step 2): a reminder, never a block */
-    const [A5, S5, pd5, I5] = await Promise.all([stage(c.pid, c.runId, 'align').catch(() => null), stage(c.pid, c.runId, 'search').catch(() => null), decOf(c, 'parts'),
-      stage(c.pid, c.runId, 'identify').catch(() => null)]);
+    const [A5, S5, pd5, I5, M5] = await Promise.all([stage(c.pid, c.runId, 'align').catch(() => null), stage(c.pid, c.runId, 'search').catch(() => null), decOf(c, 'parts'),
+      stage(c.pid, c.runId, 'identify').catch(() => null), stage(c.pid, c.runId, 'motifs').catch(() => null)]);
     const undN = () => c.readonly ? null : undNote(c.pid, G.undecided || [], I5, true);
     const undated = Object.entries(G.nodes).filter(([n, i]) => (!i.date_source || i.date_source === 'interpolated') && !/^anon:/.test(n) && !/^(موضع |اسم مبهم|من ذكره)/.test(i.name || ''));
     /* links into step 4: a hadith, or a name at one of its places */
@@ -1915,7 +1915,7 @@ const panels = {
     main.replaceChildren(...[
       card('شجره‌ی انتقال ثبت‌شده', help('step5.graph'), el('p', { class: 'muted small' }, `${fa(G.stats.narrators)} راوی، ${fa(G.stats.attestations)} سند، ${fa(G.stats.witnesses)} شاهد؛ ${fa(G.stats.dated)} راوی تاریخ دارند، ${fa(G.stats.name_only)} فقط نام‌اند.`,
           (G.dropped || []).length ? [` ${fa(G.dropped.length)} جای سند که نام نبود حذف شد: `, G.dropped.map((o, j) => [j ? '، ' : '', step4(o.slice(0, o.lastIndexOf('|')).split('#')[0], o, fa(j + 1))])] : null),
-        undN(), graphSvg(G, S5)),
+        undN(), graphSvg(G, S5, M5)),
       flagsCard,
       undated.length ? card('راویان بی‌تاریخ', help('step5.undated'), el('p', { class: 'small' }, `${fa(undated.length)} راوی تاریخ وفات ندارند و تاریخشان از روی جایشان در سندها برآورد شده است. `,
         'هر نام را بزنید تا در ', el('b', {}, 'مرحله‌ی ۷'), ' باز شود و در بخش ۳ «تاریخ وفات» را بنویسید.'),
@@ -1931,9 +1931,10 @@ const panels = {
   /* ----- 6: analysis ----- */
   async analysis(main, c) {
     /* the results as sub-tabs (results.js): the verdict, the tree with the model's results on it, the texts, ... */
-    const [R, D, G, A, S] = await Promise.all(['results', 'viz', 'graph', 'align', 'search'].map(x => stage(c.pid, c.runId, x).catch(() => null)));
+    const [R, D, G, A, S, M] = await Promise.all(['results', 'viz', 'graph', 'align', 'search', 'motifs'].map(x => stage(c.pid, c.runId, x).catch(() => null)));
+    const picked = await api(`/project/${c.pid}/runs/${c.runId}/pick`).catch(() => null);       // not through stage(): it changes without a run
     if (!R || !D) { main.replaceChildren(card('نتیجه', el('p', { class: 'muted' }, 'نتیجه‌ی این اجرا در دسترس نیست.'))); return; }
-    const texts = textsOf(S);
+    const texts = textsOf(S, M);
     const qs = new URLSearchParams(query());
     const host = el('div');
     const top = () => { const hd = document.querySelector('header.top'); host.style.setProperty('--rv-top', (hd && getComputedStyle(hd).position === 'sticky' ? hd.getBoundingClientRect().height : 0) + 'px'); };
@@ -1942,7 +1943,8 @@ const panels = {
     const align = A ? { seed: A.seed, sources: A.sources || [A.seed], clauses: A.clauses, regions: A.regions || [], grids: A.grids, witnesses: A.witnesses.map(w => w.wid), segments: A.segments } : null;
     const aside = A ? [...(A.private_variants || []), ...(A.dropped_units || []).map(u => ({ ...u, why: 'user' }))] : null;
     ICMResults.mount(host, D, { R, units: A && A.units, aside, texts, wits: A ? Object.fromEntries(A.witnesses.map(w => [w.wid, { cls: w.cls, ref: w.ref || null }])) : null, clauses: S ? S.clauses.map(x => x.text) : null, nodes: G && G.nodes, narratorCard, align,
-      openHadith: wid => hadithModal(wid), help: popover, tab: qs.get('tab'), standalone: STATIC ? null : `${API}/project/${c.pid}/runs/${c.runId}/viewer`,
+      openHadith: wid => hadithModal(wid), help: popover, tab: qs.get('tab'), pick: picked && picked.tree,
+      onPick: c.can && !STATIC ? tree => post(`/project/${c.pid}/pick`, { run: c.runId, tree }) : null, standalone: STATIC ? null : `${API}/project/${c.pid}/runs/${c.runId}/viewer`,
       goStep4: occ => { const q = new URLSearchParams({ h: occ.slice(0, occ.lastIndexOf('|')).split('#')[0], n: occ }); go(stepUrl(c.pid, null, 'narrators') + '?' + q); },
       onTab: t => { const u = new URLSearchParams(query()); u.set('tab', t); setUrl(here() + '?' + u); } });
   },
@@ -2886,14 +2888,16 @@ const DSRC = { user: 'واردشده‌ی کاربر', 'author-death': 'درگذ
 const shortName = (s, n = 4) => { const w = String(s).replace(/\s*،\s*/g, ' ').split(/\s+/).filter(Boolean); return w.length > n ? w.slice(0, n).join(' ') + '…' : w.join(' '); };
 const TREE_HELP = 'درخت بی‌تقاطع: سندها از نخستین راویشان شاخه می‌شوند؛ راوی‌ای که از دو راه رسیده دو بار آمده است (نشانگر را رویش ببرید تا همه‌ی جاهایش حلقه بگیرند). هر راوی یک بار: هر راوی زیر استادی است که بیشتر سندها می‌آورند و استادهای دیگر خط‌چین‌اند. دایره را بزنید تا زیرشاخه بسته یا باز شود؛ نام را بزنید برای کارت راوی. راویان پنهان‌شده از سند حذف نمی‌شوند: سند از رویشان می‌گذرد (خط نقطه‌چین). خط پررنگ‌تر = سندهای بیشتر.';
 /* the recorded graph (tree.js): step 5 draws it as confirmed, step 6 with the model's results on it */
-/* the texts of the search stage by witness id (copies too): what the trees and the step-6 texts colour by part */
-function textsOf(S) {
+/* the texts of the search stage by witness id (copies too): what the trees and the step-6 texts colour by part, and,
+   with M (the motifs of the run), what the trees colour by motif */
+function textsOf(S, M) {
   const t = {};
-  if (S) [S.seed, ...S.candidates].forEach(x => [x.wid, ...(x.copies || [])].forEach(w => { t[w] = { matn: x.matn, marks: x.marks || [], ref: x.ref || null }; }));
+  if (S) [S.seed, ...S.candidates].forEach(x => [x.wid, ...(x.copies || [])].forEach(w => {
+    t[w] = { matn: x.matn, marks: x.marks || [], motifs: (M && M.marks[x.wid]) || [], ref: x.ref || null }; }));
   return t;
 }
-function graphSvg(G, S) {
-  const texts = textsOf(S);
+function graphSvg(G, S, M) {
+  const texts = textsOf(S, M);
   return ICMTree.make({ narrators: G.narrators, nodes: G.nodes, attestations: G.attestations, prefKey: 'icm.g', onNode: narratorCard,
     onBook: ai => hadithModal(G.attestations[ai].wid), texts: S ? ai => texts[G.attestations[ai].wid] || null : null,
     extraTools: () => info(TREE_HELP) }).root;

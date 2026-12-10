@@ -7,14 +7,20 @@
           narratorCard(nid), goStep4(occ), standalone (url), tab, onTab(tab), help(anchor, body), align (icm.serve.align_view:
           the reconstructed text), full {wid: {sanad, matn, title}} (full texts, standalone page), openHadith(wid),
           wits {wid: {cls, ref}} (the align stage's witnesses: the step-2 class, a «مثله / نحوه» pointer),
-          aside [unit] (the align stage's units that did not reach the model, each with why: private | capped | orthographic | constant | user)
+          aside [unit] (the align stage's units that did not reach the model, each with why: private | capped | orthographic | constant | user),
+          pick (the id of the researcher's candidate among D.suggested), onPick(id | null) -> promise (save it; absent when the
+          reader may not), view (a suggested tree only being looked at; null = the model's result although there is a pick)
 
    Tabs: نتیجه (the verdict), گام‌به‌گام (what the analysis did, step by step, with what to check at each), درخت (the recorded chains with the model's results on them, and a details panel),
    متن‌ها (the texts, coloured by part, a chosen variant highlighted), مبدأ (every candidate source), درخت بیشینه (how
    concentrated the posterior over trees is), طریق بیشینه (per witness, the most probable chain from the best source
    to its collector, D.max_paths), متن بازسازی‌شده (the running text a narrator most probably had, recon.js), حساسیت,
    روش و محدودیت‌ها, راهنما. Choosing a variant unit (in درخت or متن‌ها)
-   colours every narrator by the probability that his text had it and badges every book with what its text has. */
+   colours every narrator by the probability that his text had it and badges every book with what its text has.
+
+   شجره‌های پیشنهادی (D.suggested, runs from infer 4 on): the model's most probable distinct trees. The researcher looks at
+   one, chooses it as the candidate, or draws two side by side. With a tree chosen or looked at, درخت, درخت بیشینه, طریق
+   بیشینه, متن بازسازی‌شده and the lens show that one tree; نتیجه, گام‌به‌گام and مبدأ always show the model's result. */
 (function () {
   const UNK = 'UNKNOWN_SOURCE', UNK_NAME = 'مبدأ بی‌نام (بالاتر از همه‌ی راویان ثبت‌شده)';
   const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -86,17 +92,36 @@
     const SITTA = D.variants.some(v => CLAUSES[v.name]);
     const KIND_FA = { presence: 'بودن یا نبودن', lexical: 'واژه‌ی جایگزین', numeric: 'عدد' };
 
+    /* the tree the tree-shaped tabs show: a suggested one being looked at, else the candidate, else the model's own */
+    const SUG = D.suggested || [];
+    const viewId = ctx.view !== undefined ? ctx.view : ctx.pick;
+    const CUR = SUG.find(t => t.id === viewId) || null;
+    const PICKED = SUG.find(t => t.id === ctx.pick) || null;
+    const treeName = t => `درخت ${fa(SUG.indexOf(t) + 1)}`;
+    const TG = CUR ? CUR.graph : MAPG;                       // {student: teacher}
+    const TS = CUR ? CUR.source : best;
+    const statesOf = n => CUR ? CUR.states[n] : N[n] && N[n].ancestral;
+    const departsOf = g => Object.entries(g).filter(([v, p]) => N[v] && !(teachersOf[v] || new Set()).has(p) && !(p === UNK && !teachersOf[v]));
+
     /* ---------- skeleton: sub-tabs and panels ---------- */
-    const TABS = [['result', 'نتیجه'], ['steps', 'گام‌به‌گام'], ['tree', 'درخت'], ['texts', 'متن‌ها'], ['sources', 'مبدأ'], ['graph', 'درخت بیشینه'],
+    const TABS = [['result', 'نتیجه'], ...(SUG.length ? [['trees', 'شجره‌های پیشنهادی']] : []), ['steps', 'گام‌به‌گام'], ['tree', 'درخت'], ['texts', 'متن‌ها'], ['sources', 'مبدأ'], ['graph', 'درخت بیشینه'],
       ['paths', 'طریق بیشینه'], ['recon', 'متن بازسازی‌شده'], ['sens', 'حساسیت'], ['method', 'روش و محدودیت‌ها'], ['gloss', 'راهنما']];
+    const TREE_TABS = ['tree', 'graph', 'paths', 'recon'];
     const tabHelp = {};       // a tab's explanation (help_fa.js) sits behind the (i) at the end of the tab bar; its panel names it while it is built
     const hb = key => { if (window.ICMHelp && window.ICMHelp.entries[key]) tabHelp[cur] = key; return ''; };
-    const MP = D.max_paths || null;
+    const MPm = D.max_paths || null;                          // the model's paths; MP: those of the tree shown
+    const MP = CUR ? CUR.paths : MPm;
     const root = document.createElement('div');
     root.className = 'rv';
     root.innerHTML = `<nav class="rvtabs" role="tablist">${TABS.map(([id, t]) => `<button type="button" role="tab" data-tab="${id}">${t}</button>`).join('')}<button type="button" class="info rvhelp" hidden>i</button></nav>
+      <div class="rvcand" hidden></div>
       ${TABS.map(([id]) => `<section class="rvp" data-p="${id}" hidden></section>`).join('')}`;
     host.replaceChildren(root);
+    const banner = root.querySelector('.rvcand');
+    const pickBtn = (t, label) => ctx.onPick ? `<button type="button" class="small" data-pick="${t ? t.id : ''}">${label}</button>` : '';
+    if (CUR) banner.innerHTML = `<b>${CUR.id === ctx.pick ? 'نامزد بررسی' : 'در حال دیدن'}: ${treeName(CUR)}</b> · مبدأ <span class="ar">${esc(shortName(nm(CUR.source), 6))}</span> · سهم ${pct(CUR.share)} از احتمال.
+      این زبانه همین درخت را نشان می‌دهد. ${CUR.id === ctx.pick ? '' : pickBtn(CUR, 'نامزد بررسی شود')} <button type="button" class="small" data-view="">بازگشت به نتیجه‌ی مدل</button>`;
+    else if (PICKED) banner.innerHTML = `نتیجه‌ی مدل را می‌بینید. نامزد بررسی شما ${treeName(PICKED)} است. <button type="button" class="small" data-view="${PICKED.id}">دیدن نامزد</button>`;
     const panel = id => root.querySelector(`[data-p="${id}"]`);
     const built = {};
     let cur = null, tree = null, lens = null, INS = null, selected = null;
@@ -106,7 +131,8 @@
       cur = id;
       root.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
       root.querySelectorAll('.rvp').forEach(p => { p.hidden = p.dataset.p !== id; });
-      if (!built[id]) { built[id] = true; ({ result: resultPanel, steps: stepsPanel, tree: treePanel, texts: textsPanel, sources: sourcesPanel, graph: graphPanel, paths: pathsPanel, recon: reconPanel, sens: sensPanel, method: methodPanel, gloss: glossPanel })[id](panel(id)); }
+      banner.hidden = !(banner.innerHTML && TREE_TABS.includes(id));
+      if (!built[id]) { built[id] = true; ({ trees: treesPanel, result: resultPanel, steps: stepsPanel, tree: treePanel, texts: textsPanel, sources: sourcesPanel, graph: graphPanel, paths: pathsPanel, recon: reconPanel, sens: sensPanel, method: methodPanel, gloss: glossPanel })[id](panel(id)); }
       const hbtn = root.querySelector('.rvhelp'), hk = tabHelp[id];
       hbtn.hidden = !hk;
       if (hk) { const t = 'توضیحات: ' + window.ICMHelp.entries[hk].title; hbtn.title = t; hbtn.setAttribute('aria-label', t); }
@@ -129,6 +155,7 @@
       map: 'درخت بیشینه‌ی پسین (MAP) محتمل‌ترین درخت انتقال برای مبدأ برتر است. اگر سهمش بزرگ باشد، پسین روی یک ساختار متمرکز است؛ کم بودن شمار درخت‌های متمایز همچنین یعنی نمونه‌گیر روی چند درخت جمع شده و سهم رقیبان نامطمئن است.',
       unsure: 'یال‌های ثبت‌شده‌ای که احتمال پسینشان کمتر از ۰٫۹۹۹ است: جاهایی که مدل استاد دیگری (حذف یک واسطه، هم‌دوره‌ی هم‌طریق یا مبدأ بی‌نام) را محتمل‌تر یا هم‌اندازه می‌داند.',
       departs: 'شاگردانی که استادشان در درخت بیشینه هیچ‌یک از استادهای ثبت‌شده‌ی او در سندهای این خانواده نیست.',
+      trees: 'مدل برای هر مبدأ صدها درخت انتقال نمونه‌برداری می‌کند. اینجا پرسهم‌ترین درخت‌های متمایز آمده‌اند. «سهم» = احتمال آن مبدأ × سهم همین درخت میان درخت‌های آن مبدأ؛ درخت‌های بسیاری هستند که هر کدام سهم اندکی دارند، پس جمع سهم‌ها ۱۰۰٪ نمی‌شود. «درخت بیشینه‌ی مدل» درختی است با بالاترین امتیاز؛ چون سهم‌ها از نمونه‌برداری برآورد می‌شوند، لزوماً پرسهم‌ترین نیست. «نامزد بررسی» انتخاب شما را در پروژه نگه می‌دارد و زبانه‌های درخت، درخت بیشینه، طریق بیشینه و متن بازسازی‌شده آن را نشان می‌دهند. برای مقایسه، دو درخت را تیک بزنید.',
       paths: 'برای هر شاهد، محتمل‌ترین زنجیره از منبع بیشینه تا گردآورنده‌ی آن، کنار سندی که خودش ثبت کرده. «روی ذرات»: پرتکرارترین مسیر میان درخت‌های نمونه‌برداری‌شده و احتمال آن. «حاشیه‌ای» (اجراهای پیشین): مسیری که حاصل‌ضرب احتمال پسین استادِ هر راوی را بیشینه می‌کند؛ امتیاز است نه احتمال.',
       recon: 'متن پیوسته‌ای که این راوی به احتمال زیاد نقل کرده: در هر واحد تغییر، محتمل‌ترین حالت در متن نیاکانی او؛ جاهای بی‌اختلاف از متن مشترک. سبز ≥۹۰٪، زرد ۶۰ تا ۹۰٪، نارنجی کمتر؛ خط‌خورده = احتمالاً نداشته.',
     };
@@ -138,6 +165,10 @@
       if (hb) { ev.preventDefault(); ev.stopPropagation(); (ctx.help || localPop)(hb, HELP[hb.dataset.help] || hb.dataset.help); return; }
       const t = ev.target.closest('[data-tab]');
       if (t) { show(t.dataset.tab); return; }
+      const vw = ev.target.closest('[data-view]');
+      if (vw) { remount({ view: vw.getAttribute('data-view') || null, tab: cur === 'trees' ? 'tree' : cur }); return; }
+      const pk = ev.target.closest('[data-pick]');
+      if (pk) { pickTree(pk.getAttribute('data-pick') || null, pk); return; }
       const st = ev.target.closest('[data-showtree]');
       if (st) { goTree(st.getAttribute('data-showtree')); return; }
       const ge = ev.target.closest('[data-goedge]');
@@ -181,8 +212,8 @@
       else {
         const [k, j] = v.split(':').map(Number);
         lens = { k, j,
-          fill: n => { const a = N[n] && N[n].ancestral; if (!a || !a[k]) return null; return lensColor(k, a[k][j] || 0); },
-          tip: n => { const a = N[n] && N[n].ancestral; return a && a[k] ? `«${unitName(k)}» = ${stateName(k, j)}: احتمال ${fa(Math.round(100 * (a[k][j] || 0)))}٪` : 'در درخت‌های نمونه‌برداری‌شده نیامده'; },
+          fill: n => { const a = statesOf(n); if (!a || !a[k]) return null; return lensColor(k, a[k][j] || 0); },
+          tip: n => { const a = statesOf(n); return a && a[k] ? `«${unitName(k)}» = ${stateName(k, j)}: احتمال ${fa(Math.round(100 * (a[k][j] || 0)))}٪` : CUR ? 'در این درخت نیامده' : 'در درخت‌های نمونه‌برداری‌شده نیامده'; },
           badge: ai => { const x = ATT[ai].row[k]; return { t: x < 0 ? '؟' : stateName(k, x), c: x === j ? lensColor(k, 1) : 'var(--muted)' }; },
           legend: lensLegend(k, j) };
       }
@@ -224,12 +255,12 @@
         ${R ? `<div class="card"><h2>اجرا</h2><p class="small muted">محاسبه: ${({ browser: 'در مرورگر یک کاربر', helper: 'روی رایانه‌ی کمکی', server: 'روی سرور' })[(R.provenance || { kind: 'server' }).kind] || '—'}${R.provenance && R.provenance.workers ? ` (${fa(R.provenance.workers)} پردازه)` : ''}؛ نتیجه‌ی رایانه‌های کاربران بازتولید مستقل نشده است و اعتبارش همان ورود کاربر است.</p>
           <p class="small muted">${esc(R.preset || '')} — ${fa(R.n_particles ?? '—')} ذره، ${fa(R.n_steps ?? '—')} دما، ${fa(R.seconds ?? '—')} ثانیه. این نتیجه به شجره‌ی تأییدشده و پارامترهای ثابت مدل وابسته است؛ زبانه‌ی «<button type="button" class="lnk" data-tab="method">روش و محدودیت‌ها</button>» را بخوانید.${ctx.standalone ? ` · <a href="${esc(ctx.standalone)}" target="_blank" rel="noopener">صفحه‌ی جدا (برای چاپ یا هم‌رسانی)</a>` : ''}</p></div>` : ''}`;
       const rh = el.querySelector('.reconhost');
-      if (rh) drawRecon(rh, best, true);
+      if (rh) drawRecon(rh, best, true, true);
     }
     /* the unnamed origin is not a narrator: what it stands for, why it can win, and what pushes it up */
-    function originHtml() {
+    function originHtml(graph = MAPG) {
       const lines = heads.map(h => [h, ATT.filter(a => a.sanad[0] === h).length]);
-      const direct = lines.filter(([h]) => MAPG[h] === UNK), under = lines.filter(([h]) => MAPG[h] && MAPG[h] !== UNK);
+      const direct = lines.filter(([h]) => graph[h] === UNK), under = lines.filter(([h]) => graph[h] && graph[h] !== UNK);
       const late = lines.filter(([h]) => cat(h) === 'anon' || cat(h) === 'name' || (year(h) ?? 0) > 150);
       const rn = runner ? nm(runner) : 'یک راوی نام‌دار';
       const lst = (xs, s4) => xs.map(([h, k]) => `${nodeBtn(h)} <span class="help">(${fa(k)} سند)</span>${s4 ? step4Btn(h) : ''}`).join('، ');
@@ -239,7 +270,7 @@
           <dt>نخستین راویان سندها</dt><dd>${fa(lines.length)} نام متفاوت</dd></dl>
         <h3>سندها از چند نفر آغاز می‌شوند؛ این یعنی چه؟</h3>
         <p class="help">هر نخستین راوی سرِ یک «طریق» است. اگر یک راوی نام‌دار (مثلاً ${esc(rn)}) منبع همه باشد، باید همه‌ی طریق‌های دیگر هم در واقع از او گذشته باشند و سندشان نام او را انداخته باشد؛ مدل این افتادگی‌ها را در هر سند جریمه می‌کند. اگر مبدأ بی‌نام باشد، طریق‌ها تا بالا مستقل‌اند و هیچ سندی شکسته فرض نمی‌شود.</p>
-        <p class="help">در محتمل‌ترین درخت زیر این مبدأ، ${fa(direct.length)} طریق مستقیم به آن می‌رسند${under.length ? ` و ${fa(under.length)} طریق زیر راوی دیگری قرار گرفته‌اند (مثلاً ${under.slice(0, 3).map(([h]) => `${esc(nm(h))} زیر ${esc(nm(MAPG[h]))}`).join('، ')})` : ''}.</p>
+        <p class="help">در محتمل‌ترین درخت زیر این مبدأ، ${fa(direct.length)} طریق مستقیم به آن می‌رسند${under.length ? ` و ${fa(under.length)} طریق زیر راوی دیگری قرار گرفته‌اند (مثلاً ${under.slice(0, 3).map(([h]) => `${esc(nm(h))} زیر ${esc(nm(graph[h]))}`).join('، ')})` : ''}.</p>
         ${direct.length ? `<p class="help">مستقیم زیر مبدأ: ${lst(direct)}</p>` : ''}
         <h3>آیا فقط چون یک گره‌ی اضافه بالای همه است برنده می‌شود؟</h3>
         <p class="help">نه به خودیِ خود. درخت‌های زیر این مبدأ، درختی را هم که همه از ${esc(rn)} می‌گذرند در بر می‌گیرند؛ امتیاز (log Z) میانگینِ همه‌ی درخت‌هاست، نه بهترینشان، و هر طریقی که مستقیم به این مبدأ وصل شود هزینه‌ی پیشین دارد. برتری‌اش از این است که درخت‌هایی با طریق‌های مستقل، سندهای ثبت‌شده را بهتر توضیح می‌دهند.</p>
@@ -471,7 +502,8 @@
       INS = el.querySelector('.insp .body');
       const sources = Object.fromEntries(Object.entries(sp).map(([s, v]) => [s, { posterior: v.posterior, log_Z: v.log_Z }]));
       tree = ICMTree.make({ narrators: N, nodes: ctx.nodes, attestations: ATT, prefKey: 'icm.r', name: nm,
-        verdict: { edgeProb: EP, mapGraph: MAPG, edges: E, sources, mapSource: best },
+        // the link probabilities were computed under the model's best source: they say nothing about a tree from another one
+        verdict: { edgeProb: TS === best ? EP : {}, mapGraph: TG, edges: E, sources, mapSource: TS, mapName: CUR ? treeName(CUR) : null },
         texts: ai => (ctx.texts && ctx.texts[wid(ATT[ai])]) || (ATT[ai].text ? { matn: ATT[ai].text, marks: [] } : null),
         onNode: id => selectNode(id), onBook: ai => selectNode('a' + ai), onEdge: k => selectEdge(k), onOrigin: () => selectNode(UNK),
         extraTools: () => { const s = document.createElement('span'); s.innerHTML = lensSel(); const sel = s.querySelector('select'); sel.value = lens ? `${lens.k}:${lens.j}` : ''; return s; } });
@@ -530,7 +562,7 @@
         <dt>طریق‌ها</dt><dd>${heads.map(nodeBtn).join('، ')}</dd></dl>
         <p class="help">روی هر نام در درخت بزنید تا اطلاعات راوی، روی هر یال برای پیوند استاد و شاگرد، و روی نام کتاب (نارنجی، در انتهای هر سند) برای متن کامل حدیث.</p>`;
     }
-    function inspectOrigin() { INS.innerHTML = `<h3 class="ar">${esc(UNK_NAME)}</h3>${originHtml()}`; }
+    function inspectOrigin() { INS.innerHTML = `<h3 class="ar">${esc(UNK_NAME)}</h3>${originHtml(TG)}`; }
     function inspectNode(id) {
       const n = N[id];
       const pp = Object.entries(n.parent_posterior || {}).sort((a, b) => b[1] - a[1]).map(([u, q]) => [esc(nm(u)), q]);
@@ -538,15 +570,16 @@
       const rel = (u, v) => `<span class="help">(${edgeBtn(edgeKey(u, v), 'یال')}${post(edgeKey(u, v))})</span>`;
       const ins = [...(teachersOf[id] || [])], outs = [...(studentsOf[id] || [])], t = tiers(id);
       let anc = '';
-      if (n.ancestral) {
+      const st = statesOf(id);
+      if (st) {
         const rows = D.variants.map((spec, k) => {
-          const row = n.ancestral[k] || [];
+          const row = st[k] || [];
           const items = presence(k) ? [[esc(unitName(k)), row[1] || 0, lensColor(k, 1)]]
             : row.map((q, j) => [esc(unitName(k)) + ' = ' + esc(stateName(k, j)), q, lensColor(k, 1)]).filter(x => x[1] > 0.005);
           return items;
         }).flat();
         anc = barList(rows);
-      } else anc = '<p class="empty">این راوی در درخت‌های نمونه‌برداری‌شده زیر مبدأ برتر حضور ندارد.</p>';
+      } else anc = `<p class="empty">${CUR ? 'این راوی در این درخت حضور ندارد.' : 'این راوی در درخت‌های نمونه‌برداری‌شده زیر مبدأ برتر حضور ندارد.'}</p>`;
       INS.innerHTML = `
         <h3 class="ar">${esc(n.name)}${sp[id] ? ' <span class="tag src">نامزد مبدأ</span>' : ''}</h3>
         <dl class="dl">
@@ -554,6 +587,7 @@
           ${t.length ? `<dt>هویت</dt><dd>${t.map(x => esc(TIER_FA[x] || x)).join('، ')} <span class="small muted" dir="ltr">${esc(id)}</span>${step4Btn(id)}</dd>` : ''}
           ${n.locations && n.locations.length ? `<dt>شهر(ها)</dt><dd class="ar">${esc(n.locations.join('، '))}</dd>` : ''}
           <dt>استاد ثبت‌شده</dt><dd>${ins.length ? ins.map(u => `${nodeBtn(u)} ${rel(u, id)}`).join('، ') : 'سرآغاز یک طریق'}</dd>
+          ${CUR ? `<dt>استاد در ${treeName(CUR)}</dt><dd>${id === CUR.source ? 'خودش مبدأ این درخت است' : CUR.graph[id] ? (N[CUR.graph[id]] ? nodeBtn(CUR.graph[id]) : esc(nm(CUR.graph[id]))) : '—'}</dd>` : ''}
           <dt>شاگردان ثبت‌شده</dt><dd>${outs.length ? outs.map(c => `${nodeBtn(c)} ${rel(id, c)}`).join('، ') : '—'}</dd>
           <dt>سندهای گذرنده</dt><dd>${fa(witnesses[id] || 0)}</dd>
           ${sp[id] ? `<dt>به‌عنوان مبدأ</dt><dd>احتمال پسین ${sci(sp[id].posterior)} · <bdi dir="ltr">log Z ${fmt(lz(id), 1)}</bdi></dd>` : ''}
@@ -563,8 +597,8 @@
         <p class="help">توزیع پسین روی استادانِ ممکن: علاوه بر استاد ثبت‌شده، استادِ استاد (حذف یک واسطه) و راویان هم‌دوره‌ی هم‌طریق نیز نامزدند.</p>
         ${pp.length ? barList(pp) : '<p class="empty">—</p>'}
         <h3>متنی که این راوی احتمالاً نقل کرده</h3>
-        ${n.ancestral && ctx.align ? `<p><button type="button" class="small" data-recon="${esc(id)}">متن بازسازی‌شده‌ی این راوی</button></p>` : ''}
-        <p class="help">احتمال هر حالتِ هر واحد اختلاف در متنِ نیاکانیِ این راوی، میانگین روی درخت‌های پسین؛ بازسازی‌شده از متن‌های شاگردانش، نه دیده‌شده. واحدی را در «واحد اختلاف متن» برگزینید تا همه‌ی درخت به رنگ آن درآید.</p>
+        ${st && ctx.align ? `<p><button type="button" class="small" data-recon="${esc(id)}">متن بازسازی‌شده‌ی این راوی</button></p>` : ''}
+        <p class="help">احتمال هر حالتِ هر واحد اختلاف در متنِ نیاکانیِ این راوی، ${CUR ? `در ${treeName(CUR)}` : 'میانگین روی درخت‌های پسین'}؛ بازسازی‌شده از متن‌های شاگردانش، نه دیده‌شده. واحدی را در «واحد اختلاف متن» برگزینید تا همه‌ی درخت به رنگ آن درآید.</p>
         ${anc}`;
     }
     function inspectEdge(key) {
@@ -576,7 +610,7 @@
         <p class="ar" style="font-size:16px">${nodeBtn(u)} <span class="arr">←</span> ${nodeBtn(v)}</p>
         <p class="help">استاد در سمت راست، شاگرد در سمت چپ.</p>
         <dl class="dl">
-          <dt>احتمال پسین</dt><dd>${fmt(e.posterior, 3)} ${e.in_map ? '<span class="tag yes">در محتمل‌ترین درخت</span>' : '<span class="tag no">خارج از محتمل‌ترین درخت</span>'}</dd>
+          <dt>احتمال پسین</dt><dd>${fmt(e.posterior, 3)} ${(CUR ? TG[v] === u : e.in_map) ? `<span class="tag yes">در ${CUR ? treeName(CUR) : 'محتمل‌ترین درخت'}</span>` : `<span class="tag no">خارج از ${CUR ? treeName(CUR) : 'محتمل‌ترین درخت'}</span>`}</dd>
           <dt>احتمال پیشین (ρ)</dt><dd>${fmt(e.prior, 3)} <span class="help">پیش از دیدن متن‌ها، فقط از شواهد سند و رجال</span></dd>
           <dt>امتیاز یال (η)</dt><dd>${fmt(e.score, 1)}</dd>
           <dt>اجزای امتیاز</dt><dd>
@@ -695,23 +729,89 @@
     /* ---------- درخت بیشینه ---------- */
     function graphPanel(el) {
       const unsure = Object.entries(E).filter(([, e]) => e.posterior != null && e.posterior < 0.999).sort((a, b) => a[1].posterior - b[1].posterior).slice(0, 40);
-      const departs = Object.entries(MAPG).filter(([v, p]) => N[v] && !(teachersOf[v] || new Set()).has(p) && !(p === UNK && !teachersOf[v]));
+      const departs = departsOf(TG);
       const mm = GP.map_mass;
       const read = mm == null ? '' : mm >= 0.5 ? `پسین متمرکز است: ${pct(mm)} از احتمال (برای مبدأ برتر) روی یک درخت است.`
         : mm >= 0.1 ? `پسین میان چند درخت پخش است؛ محتمل‌ترین درخت ${pct(mm)} را دارد.` : `پسین پراکنده است؛ محتمل‌ترین درخت تنها ${pct(mm)} را دارد و نتیجه‌ی هر یال را باید با احتمالش خواند.`;
-      el.innerHTML = hb('step6.map') + `<div class="grid2">
-        <div class="card"><h2>محتمل‌ترین درخت ${helpBtn('map')}</h2><div class="body">
+      const head = CUR ? `<div class="card"><h2>${treeName(CUR)} ${helpBtn('trees')}</h2><div class="body">
+          <dl class="dl"><dt>مبدأ</dt><dd class="ar">${esc(nm(CUR.source))}</dd><dt>احتمال پسین آن مبدأ</dt><dd>${sci(CUR.source_posterior)}</dd>
+            <dt>سهم این درخت زیر آن مبدأ</dt><dd>${pct(CUR.mass)}</dd><dt>سهم از کل احتمال</dt><dd>${pct(CUR.share)}</dd><dt>امتیاز لگاریتمی</dt><dd>${fmt(CUR.log_score, 2)}</dd></dl>
+          <p class="note">${CUR.model_best ? 'این همان «درخت بیشینه»ی مدل است (بالاترین امتیاز).' : 'امتیاز لگاریتمی فقط میان درخت‌های یک مبدأ سنجیدنی است.'} زنجیره‌ی هر شاهد در آن در زبانه‌ی «<button type="button" class="lnk" data-tab="paths">طریق بیشینه</button>» آمده است.</p></div></div>`
+        : `<div class="card"><h2>محتمل‌ترین درخت ${helpBtn('map')}</h2><div class="body">
           <dl class="dl"><dt>ذرات (نمونه‌ها)</dt><dd>${fa(GP.n_particles ?? '—')}</dd><dt>درخت‌های متمایز</dt><dd>${fa(GP.n_distinct ?? '—')}</dd>
             <dt>سهم محتمل‌ترین درخت</dt><dd>${pct(mm)}</dd><dt>امتیاز لگاریتمی آن</dt><dd>${fmt(GP.map_log_score, 2)}</dd></dl>
-          <p class="note">${read} در زبانه‌ی «<button type="button" class="lnk" data-tab="tree">درخت</button>» گزینه‌ی «فقط درخت بیشینه» یال‌های بیرون از آن را کم‌رنگ می‌کند. زنجیره‌ی هر شاهد در این ساختار در زبانه‌ی «<button type="button" class="lnk" data-tab="paths">طریق بیشینه</button>» آمده است.</p></div></div>
+          <p class="note">${read} در زبانه‌ی «<button type="button" class="lnk" data-tab="tree">درخت</button>» گزینه‌ی «فقط درخت بیشینه» یال‌های بیرون از آن را کم‌رنگ می‌کند. زنجیره‌ی هر شاهد در این ساختار در زبانه‌ی «<button type="button" class="lnk" data-tab="paths">طریق بیشینه</button>» آمده است.</p></div></div>`;
+      el.innerHTML = hb('step6.map') + `<div class="grid2">${head}
         <div class="card"><h2>یال‌هایی که مدل درباره‌شان مطمئن نیست ${helpBtn('unsure')}</h2><div class="scroll"><table class="rvt">
           <thead><tr><th>استاد ← شاگرد</th><th class="n">احتمال پسین</th></tr></thead><tbody>
           ${unsure.length ? unsure.map(([k, e]) => `<tr class="click" data-goedge="${esc(k)}"><td class="ar">${esc(nm(e.teacher))} ← ${esc(nm(e.student))}</td><td class="n">${fmt(e.posterior, 3)}</td></tr>`).join('')
             : '<tr><td colspan="2" class="empty">همه‌ی یال‌های ثبت‌شده احتمال پسین ≥ ۰٫۹۹۹ دارند.</td></tr>'}</tbody></table></div></div>
-        <div class="card"><h2>جاهایی که درخت بیشینه با سند ثبت‌شده فرق دارد ${helpBtn('departs')}</h2><div class="scroll"><table class="rvt">
-          <thead><tr><th>شاگرد</th><th>استاد(های) ثبت‌شده</th><th>استاد در درخت بیشینه</th></tr></thead><tbody>
+        <div class="card"><h2>جاهایی که ${CUR ? treeName(CUR) : 'درخت بیشینه'} با سند ثبت‌شده فرق دارد ${helpBtn('departs')}</h2><div class="scroll"><table class="rvt">
+          <thead><tr><th>شاگرد</th><th>استاد(های) ثبت‌شده</th><th>استاد در ${CUR ? treeName(CUR) : 'درخت بیشینه'}</th></tr></thead><tbody>
           ${departs.length ? departs.map(([v, p]) => `<tr class="click" data-showtree="${esc(v)}"><td class="ar">${esc(nm(v))}</td><td class="ar">${esc([...(teachersOf[v] || [])].map(nm).join('، ') || '—')}</td><td class="ar">${esc(nm(p))}</td></tr>`).join('')
-            : '<tr><td colspan="3" class="empty">درخت بیشینه دقیقاً همان ساختار ثبت‌شده است.</td></tr>'}</tbody></table></div></div></div>`;
+            : '<tr><td colspan="3" class="empty">این درخت دقیقاً همان ساختار ثبت‌شده است.</td></tr>'}</tbody></table></div></div></div>`;
+    }
+
+    /* ---------- شجره‌های پیشنهادی ---------- */
+    const remount = more => mount(host, D, { ...ctx, ...more });
+    async function pickTree(id, btn) {
+      btn.disabled = true;
+      try { await ctx.onPick(id); remount({ pick: id, view: undefined, tab: cur }); }
+      catch (e) { btn.disabled = false; alert('ذخیره نشد: ' + e.message); }
+    }
+    const onPaths = t => Object.values(t.paths.paths).flatMap(x => (x.path || []).filter(n => N[n]));
+    /* the narrators whose teacher differs between two suggested trees */
+    const sharePct = x => x < 0.0005 ? `<span dir="rtl">کمتر از ${fa('0.1')}٪</span>` : pct(x);
+    const diffStudents = (a, b) => [...new Set([...onPaths(a), ...onPaths(b)])].filter(v => (a.graph[v] || null) !== (b.graph[v] || null));
+    const teacherIn = (t, v) => v === t.source ? 'خودش مبدأ است' : t.graph[v] ? pname(t.graph[v]) : '—';
+    function treesPanel(el) {
+      const model = SUG.find(t => t.model_best) || SUG[0];
+      el.innerHTML = hb('step6.trees') + `<div class="card"><h2>شجره‌های پیشنهادی ${helpBtn('trees')}</h2>
+        <p class="small muted">${SUG.length > 1 ? `${fa(SUG.length)} درخت انتقال که مدل محتمل‌تر می‌داند؛ هر دو تای آن‌ها دست‌کم در راه یک شاهد فرق دارند.` : 'مدل برای رسیدن متن به شاهدها تنها یک درخت محتمل یافت.'} «نمایش» یکی را در زبانه‌های درخت نشان می‌دهد${ctx.onPick ? '؛ «نامزد بررسی» آن را به‌عنوان انتخاب شما در پروژه نگه می‌دارد' : ''}${SUG.length > 1 ? '؛ برای کنار هم دیدن، دو درخت را تیک بزنید' : ''}.</p>
+        <div class="scroll"><table class="rvt trees"><thead><tr><th>مقایسه</th><th>درخت</th><th>مبدأ</th><th class="n">سهم از احتمال</th><th class="n">استادِ جدا از سند</th><th class="n">فرق با درخت بیشینه</th><th></th></tr></thead><tbody>
+        ${SUG.map(t => `<tr class="${t.id === ctx.pick ? 'best' : ''}"><td><input type="checkbox" class="cmpck" value="${t.id}" aria-label="مقایسه‌ی ${treeName(t)}"></td>
+          <td><b>${treeName(t)}</b>${t.model_best ? ' <span class="tag src" title="درختی با بالاترین امتیاز زیر محتمل‌ترین مبدأ؛ همان که زبانه‌ی «درخت بیشینه» نشان می‌دهد. لزوماً پرسهم‌ترین نیست.">درخت بیشینه‌ی مدل</span>' : ''}${t.id === ctx.pick ? ' <span class="tag yes">نامزد بررسی</span>' : ''}</td>
+          <td class="ar">${esc(shortName(nm(t.source), 6))}</td><td class="n">${sharePct(t.share)}</td><td class="n">${fa(departsOf(t.graph).filter(([v]) => onPaths(t).includes(v)).length)}</td>
+          <td class="n">${t === model ? '—' : fa(diffStudents(model, t).length)}</td>
+          <td><button type="button" class="small" data-view="${t.id}">نمایش</button> ${t.id === ctx.pick ? pickBtn(null, 'برداشتن نامزد') : pickBtn(t, 'نامزد بررسی')}</td></tr>`).join('')}
+        </tbody></table></div></div><div class="cmphost"></div>`;
+      const cmp = el.querySelector('.cmphost'), ticked = [];
+      el.addEventListener('change', ev => {
+        if (!ev.target.matches('.cmpck')) return;
+        const id = ev.target.value, i = ticked.indexOf(id);
+        if (i >= 0) ticked.splice(i, 1);
+        if (ev.target.checked) ticked.push(id);
+        while (ticked.length > 2) ticked.shift();                  // a third tick replaces the oldest one
+        el.querySelectorAll('.cmpck').forEach(c => { c.checked = ticked.includes(c.value); });
+        if (ticked.length === 2) drawCompare(cmp, ...SUG.filter(t => ticked.includes(t.id)));
+        else cmp.innerHTML = ticked.length ? '<p class="small muted">برای مقایسه، درخت دومی را هم تیک بزنید.</p>' : '';
+      });
+    }
+    const bookOf = n => { const x = n && ATT.find(z => z.sanad.includes(n)); return x && x.collection ? ` (در سندِ ${x.collection})` : ''; };
+    function drawCompare(el, a, b) {
+      const diff = diffStudents(a, b);
+      el.innerHTML = `<div class="rvcmp">${[a, b].map(t => `<div class="card"><h2>${treeName(t)} <span class="small muted">مبدأ ${esc(shortName(nm(t.source), 5))} · سهم ${sharePct(t.share)}</span></h2><div class="cmptree"></div></div>`).join('')}</div>
+        <div class="card"><h2>استادهایی که در دو درخت فرق دارند (${fa(diff.length)})</h2><div class="scroll"><table class="rvt"><thead><tr><th>شاگرد</th><th>استاد در ${treeName(a)}</th><th>استاد در ${treeName(b)}</th></tr></thead><tbody>
+          ${diff.length ? diff.map(v => { const x = teacherIn(a, v), y = teacherIn(b, v), tell = (t, s) => x === y ? s + bookOf(t.graph[v]) : s;
+              return `<tr><td class="ar">${esc(nm(v))}</td><td class="ar">${esc(tell(a, x))}</td><td class="ar">${esc(tell(b, y))}</td></tr>`; }).join('')
+            : '<tr><td colspan="3" class="empty">در راه هیچ شاهدی فرقی ندارند.</td></tr>'}</tbody></table></div></div>`;
+      el.querySelectorAll('.cmptree').forEach((box, i) => {
+        const t = i ? b : a, narr = { ...N }, nodes = { ...(ctx.nodes || {}) };
+        /* each witness's chain as this tree has it; the unnamed teachers become nameless narrators */
+        const atts = ATT.map(x => {
+          const p = t.paths.paths[x.id], sanad = (p && p.path) || [x.anchor];
+          sanad.filter(isUnk).forEach(n => { narr[n] = { name: n === UNK ? 'مبدأ بی‌نام' : 'استاد بی‌نام' }; nodes[n] = { tiers: ['anon'] }; });
+          return { sanad, collection: x.collection };
+        });
+        box.append(ICMTree.make({ narrators: narr, nodes, attestations: atts, prefKey: 'icm.cmp', name: n => (narr[n] ? narr[n].name : n),
+          search: false, branches: false, diff: new Set(diff), onNode: id => { if (ctx.narratorCard && /^(noor|kg):\d+$/.test(id)) ctx.narratorCard(id); } }).root);
+        /* a long tree: open it at the first link that differs */
+        const wrap = box.querySelector('.gwrap'), link = box.querySelector('path.e.diff');
+        if (wrap && link) {
+          const w = wrap.getBoundingClientRect(), r = link.getBoundingClientRect();
+          wrap.scrollLeft += r.left + r.width / 2 - (w.left + w.width / 2); wrap.scrollTop += r.top + r.height / 2 - (w.top + w.height / 2);
+        }
+      });
     }
 
     /* ---------- طریق بیشینه ---------- */
@@ -738,20 +838,20 @@
       return out.join(' ') || '<span class="tag">ترتیب دیگر</span>';
     }
     function pathsSummary() {
-      if (!MP || !MP.paths) return '';
-      const xs = Object.values(MP.paths), same = xs.filter(x => x.same_as_recorded).length;
+      if (!MPm || !MPm.paths) return '';
+      const xs = Object.values(MPm.paths), same = xs.filter(x => x.same_as_recorded).length;
       return `<div class="card"><h2>طریق بیشینه ${helpBtn('paths')}</h2><p>برای ${fa(same)} از ${fa(xs.length)} شاهد، طریق بیشینه (محتمل‌ترین زنجیره از منبع بیشینه تا گردآورنده) همان سند ثبت‌شده‌ی خودِ شاهد است؛ ${fa(xs.length - same)} شاهد طریق دیگری دارند.
-        ${MP.method === 'particles' ? `برآورد روی ${fa(MP.n_particles)} ذره.` : 'برآورد حاشیه‌ای: این اجرا پیش از افزوده شدن طریق بیشینه محاسبه شده است.'}</p>
+        ${MPm.method === 'particles' ? `برآورد روی ${fa(MPm.n_particles)} ذره.` : 'برآورد حاشیه‌ای: این اجرا پیش از افزوده شدن طریق بیشینه محاسبه شده است.'}</p>
         <p class="small"><button type="button" class="lnk" data-tab="paths">جدول طریق بیشینه‌ی همه‌ی شاهدها</button></p></div>`;
     }
     function pathsPanel(el) {
       if (!MP || !MP.paths) { el.innerHTML = hb('step6.paths') + '<div class="card"><p class="empty">طریق بیشینه برای این اجرا در دسترس نیست.</p></div>'; return; }
       const rows = h => ATT.map((a, i) => [a, i]).filter(([a]) => a.sanad[0] === h);
       el.innerHTML = hb('step6.paths') + `<div class="card"><h2>طریق بیشینه‌ی هر شاهد ${helpBtn('paths')}</h2>
-        <p class="small muted">${MP.method === 'particles' ? `روی ذرات: پرتکرارترین مسیر از منبع بیشینه (${esc(pname(MP.source))}) تا گردآورنده‌ی هر شاهد در ${fa(MP.n_particles)} درخت نمونه‌برداری‌شده؛ عدد = احتمال پسین همان مسیر.`
+        <p class="small muted">${MP.method === 'tree' ? `مسیر هر شاهد در ${treeName(CUR)}، از مبدأ آن (${esc(pname(MP.source))}) تا گردآورنده.` : MP.method === 'particles' ? `روی ذرات: پرتکرارترین مسیر از منبع بیشینه (${esc(pname(MP.source))}) تا گردآورنده‌ی هر شاهد در ${fa(MP.n_particles)} درخت نمونه‌برداری‌شده؛ عدد = احتمال پسین همان مسیر.`
           : 'حاشیه‌ای: این اجرا ذرات را نگه نداشته است؛ مسیری که حاصل‌ضرب احتمال پسین استادِ هر راوی را بیشینه می‌کند (عدد = این حاصل‌ضرب، نه احتمال مسیر).'}
           عددهای کوچک روی پیکان‌ها احتمال پسین یال‌اند (فقط زیر ۰٫۹۹۹؛ کمترینشان نارنجی). نام کم‌رنگ در سند ثبت‌شده: در طریق بیشینه نیامده. نام قاب‌دار در طریق بیشینه: در سند نیامده. «؟» واسطه‌ای بی‌نام است. شاهدهای یک گردآورنده طریق یکسان دارند.</p>
-        <div class="scroll"><table class="rvt paths"><thead><tr><th>شاهد</th><th>سند ثبت‌شده</th><th>طریق بیشینه</th><th class="n">${MP.method === 'particles' ? 'احتمال' : 'امتیاز'}</th><th>فرق</th></tr></thead><tbody>
+        <div class="scroll"><table class="rvt paths"><thead><tr><th>شاهد</th><th>سند ثبت‌شده</th><th>طریق بیشینه</th><th class="n">${MP.method === 'particles' ? 'احتمال' : MP.method === 'tree' ? '—' : 'امتیاز'}</th><th>فرق</th></tr></thead><tbody>
         ${heads.map(h => `<tr class="grp"><td colspan="5" class="ar">سندهایی که با ${esc(nm(h))} آغاز می‌شوند</td></tr>` + rows(h).map(([a, i]) => {
           const x = MP.paths[a.id]; if (!x) return '';
           const alt = x.map_path && x.path && x.map_path.join('>') !== x.path.join('>');
@@ -772,11 +872,12 @@
     /* ---------- متن بازسازی‌شده ---------- */
     let reconDraw = null, reconSel = null;
     const ancAtSource = () => { const a = R && R.ancestral_matn_at_map_source; return a ? D.variants.map(v => a[v.name] || null) : null; };
-    const vecOf = id => (N[id] && N[id].ancestral) || (id === best ? ancAtSource() : null);
+    /* ``model``: the model's own average (the نتیجه tab), whatever tree is being looked at */
+    const vecOf = (id, model) => CUR && !model ? CUR.states[id] || null : (N[id] && N[id].ancestral) || (id === best ? ancAtSource() : null);
     const reconLegend = '<div class="rc-legend small muted">واژه‌ی تعیین‌شده با یک واحد: <span class="rc-t hi">مطمئن (≥۹۰٪)</span> <span class="rc-t me">محتمل (۶۰ تا ۹۰٪)</span> <span class="rc-t lo">نامطمئن</span> <span class="rc-t om">احتمالاً نداشته</span> · بی‌رنگ: شاهدها اختلافی نداشتند · نشانگر را روی واژه نگه دارید.</div>';
-    function drawRecon(host, id, legend) {
+    function drawRecon(host, id, legend, model) {
       if (!window.ICMRecon || !ctx.align || !ctx.units) { host.innerHTML = '<p class="empty">جدول هم‌ترازی این اجرا در دسترس نیست؛ متن بازسازی‌شده ساخته نمی‌شود.</p>'; return null; }
-      const vec = vecOf(id);
+      const vec = vecOf(id, model);
       if (!vec) { host.innerHTML = '<p class="empty">برای این راوی متن نیاکانی محاسبه نشده است (در درخت‌های نمونه‌برداری‌شده زیر منبع بیشینه نیامده است).</p>'; return null; }
       const rec = ICMRecon.build({ align: ctx.align, units: ctx.units, variants: D.variants, vec });
       ICMRecon.render(host, rec, { hue, fa, unitName });
@@ -784,17 +885,17 @@
       return rec;
     }
     function reconPanel(el) {
-      const opts = [best, ...Object.keys(N).filter(n => n !== best && N[n].ancestral).sort((a, b) => (year(a) ?? 1e4) - (year(b) ?? 1e4))];
+      const opts = [TS, ...Object.keys(N).filter(n => n !== TS && statesOf(n)).sort((a, b) => (year(a) ?? 1e4) - (year(b) ?? 1e4))];
       const srcT = ctx.align && ctx.texts ? (ctx.align.sources || [ctx.align.seed]).map(w => ctx.texts[w]).filter(Boolean) : [];
       el.innerHTML = hb('step6.recon') + `<div class="card"><h2>متن بازسازی‌شده ${helpBtn('recon')}</h2>
-        <div class="toolbar"><label class="small">متنِ کدام راوی: <select class="reconsel">${opts.map(n => `<option value="${esc(n)}">${n === best ? '★ منبع بیشینه: ' : ''}${esc(shortName(pname(n), 6))}${n !== UNK && year(n) != null ? ' (' + fa(Math.round(year(n))) + ')' : ''}</option>`).join('')}</select></label>
+        <div class="toolbar"><label class="small">متنِ کدام راوی: <select class="reconsel">${opts.map(n => `<option value="${esc(n)}">${n === TS ? (CUR ? '★ مبدأ این درخت: ' : '★ منبع بیشینه: ') : ''}${esc(shortName(pname(n), 6))}${n !== UNK && year(n) != null ? ' (' + fa(Math.round(year(n))) + ')' : ''}</option>`).join('')}</select></label>
           <button type="button" class="small reconto">نمایش این راوی در درخت</button></div>
         <div class="reconbody"></div>${reconLegend}
         <h3>تصمیم هر واحد (نامطمئن‌ترها نخست)</h3><div class="recontab"></div>
         ${srcT.length ? `<h3>${srcT.length > 1 ? 'متن حدیث‌های فهرست' : 'متن حدیث'}، برای مقایسه</h3>${srcT.map(x => `<div class="matntext ar">${esc(x.matn)}</div>`).join('')}` : ''}</div>`;
       const sel = el.querySelector('.reconsel'), body = el.querySelector('.reconbody'), tab = el.querySelector('.recontab');
       const draw = id => {
-        if (!opts.includes(id)) id = best;
+        if (!opts.includes(id)) id = TS;
         reconSel = id; sel.value = id;
         const rec = drawRecon(body, id, false);
         tab.innerHTML = rec && rec.decided.length ? `<div class="scroll"><table class="rvt"><thead><tr><th>واحد</th><th>حالت برگزیده</th><th class="n">احتمال</th><th>حالت‌های دیگر</th></tr></thead><tbody>
@@ -804,7 +905,7 @@
       sel.addEventListener('change', () => draw(sel.value));
       el.querySelector('.reconto').addEventListener('click', () => goTree(reconSel));
       reconDraw = draw;
-      draw(reconSel || best);
+      draw(reconSel || TS);
     }
     function showRecon(id) { reconSel = id; show('recon'); if (reconDraw) reconDraw(id); }
 

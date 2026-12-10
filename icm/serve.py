@@ -8,6 +8,10 @@ served, never written back:
 * align: every part's ``key`` (``align.part_keys``) for runs from before the user could correct the parts;
 * identify: step-4 suggestions for runs from before them, and ``node_name`` on every place (merge/split);
 * viz: the maximum paths (``paths.max_paths``, the marginal estimate) for runs from before them.
+
+``motifs`` and ``pick`` are not stages: the shared wording of the tree's texts (``icm.motifs``), worked out when
+asked for, and the researcher's candidate tree for the run's analysis (the active ``phylogeny`` decision, which may
+be newer than the run).
 """
 from __future__ import annotations
 
@@ -15,7 +19,7 @@ import copy
 import os
 from typing import Dict, Optional
 
-from . import align as align_mod, corpus, identity, narrator_versions, paths, project
+from . import align as align_mod, corpus, identity, motifs, narrator_versions, paths, project
 from . import sanad_parse
 from . import search as search_mod
 from . import suggest as suggest_mod
@@ -44,7 +48,11 @@ def _parts_decision(pid: str, run: str) -> dict:
 
 
 def stage(pid: str, run: str, name: str) -> Optional[dict]:
-    """``name`` is a stage or ``viz`` / ``results`` (the two halves of ``infer``)."""
+    """``name`` is a stage, ``viz`` / ``results`` (the two halves of ``infer``), ``motifs`` or ``pick``."""
+    if name == "motifs":
+        return tree_motifs(pid, run)
+    if name == "pick":
+        return picked(pid, run)
     src = "infer" if name in ("viz", "results") else name
     out = project.run_stage(pid, run, src)
     if out is None:
@@ -83,6 +91,29 @@ def stage(pid: str, run: str, name: str) -> Optional[dict]:
     if name == "results":
         return out["results"]
     return out
+
+
+def picked(pid: str, run: str) -> Optional[dict]:
+    """{key: the run's analysis, tree: the id of the suggested tree chosen for it, or None}; None for a run with no analysis."""
+    key = project.run_hashes(pid, run).get("infer")
+    if not key:
+        return None
+    return dict(key=key, tree=((project.decision(pid, "phylogeny") or {}).get("picks") or {}).get(key))
+
+
+def tree_motifs(pid: str, run: str) -> Optional[dict]:
+    """The motifs of the texts in the run's tree, from the texts as the search stage holds them."""
+    G, S = (project.run_stage(pid, run, x) for x in ("graph", "search"))
+    if G is None or S is None:
+        return None
+
+    def make():
+        used = {a["wid"] for a in G["attestations"]}
+        rows = {x["wid"]: x for x in [*S["candidates"], S["seed"]] if x["wid"] in used}
+        return motifs.build({w: x["matn"] for w, x in rows.items()}, refs={w for w, x in rows.items() if x.get("ref")},
+                            cut={w for w, x in rows.items() if len(x["matn"]) < (x.get("matn_len") or len(x["matn"]))})
+    h = project.run_hashes(pid, run)
+    return _cached((pid, "motifs", h.get("search"), h.get("graph")), make)
 
 
 def words(pid: str, run: str, wid: str) -> Optional[dict]:
@@ -157,9 +188,11 @@ def page_context(pid: str, run: str, full_texts: bool = True) -> dict:
     """What step 6 shows besides the bundle, for the standalone page of a run: clause marks of the texts, the
     variant units, the alignment grids (the reconstructed text), how each name was resolved and the full texts."""
     S, A, G = (stage(pid, run, x) for x in ("search", "align", "graph"))
-    ctx: dict = {}
+    ctx: dict = {"pick": (picked(pid, run) or {}).get("tree")}
     if S:
-        ctx["texts"] = {w: dict(matn=x["matn"], marks=x.get("marks", []), ref=x.get("ref")) for x in [S["seed"], *S["candidates"]] for w in [x["wid"], *x.get("copies", [])]}
+        M = (tree_motifs(pid, run) or {}).get("marks", {})
+        ctx["texts"] = {w: dict(matn=x["matn"], marks=x.get("marks", []), motifs=M.get(x["wid"], []), ref=x.get("ref"))
+                        for x in [S["seed"], *S["candidates"]] for w in [x["wid"], *x.get("copies", [])]}
         ctx["clauses"] = [c["text"] for c in S["clauses"]]
     if A:
         ctx["units"] = [{k: u.get(k) for k in ("name", "kind", "unit_kind", "clause", "clauses", "labels", "states", "cols", "ukey", "by")} for u in A["units"]]

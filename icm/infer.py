@@ -6,25 +6,30 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import time
 from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
-from hadith_phylogeny.candidates import UNKNOWN, build_candidate_space
+from hadith_phylogeny.candidates import UNKNOWN, build_candidate_space, is_unknown_link
 from hadith_phylogeny.data import Family, family_from_dict
-from hadith_phylogeny.graph_model import GraphPrior
+from hadith_phylogeny.graph_model import Graph, GraphPrior, choices, expand
 from hadith_phylogeny.inference import (Evidence, SourcePosterior, ancestral_state_posterior, calculate_source_posterior,
                                         logsumexp, posterior_summary, smc_source_evidence)
 from hadith_phylogeny.report import build_bundle
-from hadith_phylogeny.sanad_model import SanadModel
-from hadith_phylogeny.text_model import VariantModel
+from hadith_phylogeny.sanad_model import SanadModel, sanad_log_likelihood
+from hadith_phylogeny.text_model import VariantModel, ancestral_marginals, pruning_log_likelihood
 from . import config
-from .paths import max_paths
+from .paths import in_tree, max_paths, tree_paths
 
 MAX_HEADS = 12
 MAX_COMMON = 6
+TOP_PER_SOURCE = 3          # distinct trees of the most probable source that are suggested
+OTHER_SOURCE = 0.05         # another source needs this posterior for its best tree to be suggested
+MAX_SUGGESTED = 6
 
 
 def preset_params(preset: str) -> Dict[str, int]:
@@ -122,16 +127,112 @@ def evidence_to_json(ev: Evidence, with_graphs: bool = True) -> dict:
 
 
 def evidence_from_json(d: dict) -> Evidence:
-    from hadith_phylogeny.graph_model import Graph
     inf = lambda x: float("-inf") if x is None else x
     graphs = [Graph(g["root"], g["parent"], anchors=g["anchors"]) for g in d.get("graphs", [])]
     return Evidence(d["source"], inf(d["log_Z"]), d["method"], d["n_graphs"], float("nan") if d["ess"] is None else d["ess"],
                     graphs, [inf(x) for x in d.get("log_w", [])], d.get("trace") or {})
 
 
-def assemble(ctx: Ctx, ev: Dict[str, Evidence], seconds: float, provenance: Optional[dict] = None) -> dict:
-    """Source posterior, summaries under the best source, results and the viewer bundle."""
+def _leaf_weights(ctx: Ctx):
+    return np.array([a.weight for a in ctx.fam.attestations])
+
+
+def _log_score(ctx: Ctx, G: Graph) -> float:
+    """log prior + matn likelihood + sanad likelihood of one graph (comparable between graphs of one source)."""
+    return float(ctx.prior.log_prior(G) + pruning_log_likelihood(ctx.fam.X, G, ctx.tmodel, leaf_weights=_leaf_weights(ctx))
+                 + sanad_log_likelihood(ctx.fam, G, ctx.phi))
+
+
+def _weights(ev: Evidence) -> np.ndarray:
+    """The normalised weight of each particle."""
+    lw = np.asarray(ev.log_w, dtype=float)
+    if len(lw) == len(ev.graphs) and np.isfinite(lw).any():
+        lw = np.where(np.isfinite(lw), lw, -np.inf)
+        e = np.exp(lw - lw[np.isfinite(lw)].max())
+        return e / e.sum()
+    return np.full(len(ev.graphs), 1.0 / len(ev.graphs))
+
+
+def _routes(ctx: Ctx, graph: Dict[str, str], source: str) -> tuple:
+    """What a tree says about the witnesses: each one's path from the source. Trees that differ only in who taught a
+    narrator on no witness's path are one and the same suggestion (no text bears on those links)."""
+    return tuple(tuple(in_tree(graph, source, v) or ()) for v in sorted({a.anchor for a in ctx.fam.attestations}))
+
+
+def top_trees(ctx: Ctx, ev: Evidence, k: int = TOP_PER_SOURCE) -> List[dict]:
+    """The k heaviest trees among one source's particles that differ in some witness's path:
+    [{graph: {student: teacher}, mass, log_score}]. ``mass`` is the share of the particle weight (under this source)
+    that gives every witness these paths; ``graph`` is the commonest such tree. Ties go to the score."""
+    if not ev.graphs:
+        return []
+    exact: Dict[tuple, list] = {}
+    for G, w in zip(ev.graphs, _weights(ev)):
+        if w <= 0:
+            continue
+        ch = choices(G.parent)
+        t = exact.setdefault(tuple(sorted(ch.items())), [0.0, ch, G])
+        t[0] += float(w)
+    alike: Dict[tuple, list] = {}
+    for key, (w, ch, G) in exact.items():
+        alike.setdefault(_routes(ctx, ch, ev.source), []).append((-w, key, ch, G))
+    groups = sorted(((-sum(m[0] for m in ms), min(ms, key=lambda m: m[:2])) for ms in alike.values()),
+                    key=lambda g: (-g[0], g[1][1]))[:4 * k]                    # scoring costs a likelihood pass each
+    out = [dict(graph=ch, mass=mass, log_score=_log_score(ctx, G)) for mass, (_, _, ch, G) in groups]
+    out.sort(key=lambda t: (-round(t["mass"], 9), -t["log_score"]))
+    return out[:k]
+
+
+def _tree_id(source: str, graph: Dict[str, str]) -> str:
+    return hashlib.sha1(json.dumps([source, sorted(graph.items())], ensure_ascii=False).encode()).hexdigest()[:10]
+
+
+def suggested_trees(ctx: Ctx, ev: Evidence, posterior: Dict[str, float], summ: dict, top: Dict[str, list],
+                    bundle: dict) -> List[dict]:
+    """The trees offered to the researcher: the heaviest ones of the most probable source and the best one of every
+    other source that is not negligible, ranked by their share of the whole posterior (P(source) x mass under it).
+    ``ev`` is the evidence of the most probable source. The model's own best tree (``map_graph``) is always among them. Each carries what the result pages need to show
+    it: the text states at every narrator under that one tree, and every witness's path in it."""
+    best = ev.source
+    rows = [dict(t, source=s, source_posterior=posterior[s]) for s in ctx.sources
+            if s == best or posterior[s] >= OTHER_SOURCE
+            for t in (top.get(s) or [])[:TOP_PER_SOURCE if s == best else 1]]
+    mg = summ.get("map_graph") or {}
+    if mg:
+        want = _routes(ctx, mg, best)
+        m = next((t for t in rows if t["source"] == best and _routes(ctx, t["graph"], best) == want), None)
+        if m is None:
+            mass = sum(float(w) for G, w in zip(ev.graphs, _weights(ev)) if _routes(ctx, choices(G.parent), best) == want)
+            m = dict(mass=mass, source=best, source_posterior=posterior[best])
+            rows.append(m)
+        m.update(graph=mg, log_score=summ.get("map_log_score"), model_best=True)       # shown as the other tabs draw it
+    for t in rows:
+        t["share"] = t["source_posterior"] * t["mass"]
+    rows.sort(key=lambda t: (-t["share"], t["source"] != best, -(t["log_score"] if t["log_score"] is not None else -math.inf)))
+    if len(rows) > MAX_SUGGESTED:
+        keep = rows[:MAX_SUGGESTED]
+        if mg and not any(t.get("model_best") for t in keep):
+            keep[-1] = next(t for t in rows if t.get("model_best"))
+        rows = keep
+    ep = summ.get("edge_prob") or {}
+    for t in rows:
+        s = t["source"]
+        G = Graph(s, expand(t["graph"], s), anchors=ctx.space.anchors)
+        states = ancestral_marginals(ctx.fam.X, G, ctx.tmodel, leaf_weights=_leaf_weights(ctx))
+        t.update(id=_tree_id(s, t["graph"]), model_best=bool(t.get("model_best")),
+                 states={v: [[round(float(x), 2) for x in vec] for vec in per] for v, per in states.items() if not is_unknown_link(v)},
+                 paths=tree_paths(bundle, t["graph"], s, ep if s == best else None))
+    return rows
+
+
+def assemble(ctx: Ctx, ev: Dict[str, Evidence], seconds: float, provenance: Optional[dict] = None,
+             top: Optional[Dict[str, list]] = None) -> dict:
+    """Source posterior, summaries under the best source, results and the viewer bundle. ``top``: ``top_trees`` of
+    each source, for the sources whose particles are not here (they stayed with the worker that sampled them)."""
     fam, space, names = ctx.fam, ctx.space, ctx.names
+    top = dict(top or {})
+    for s in space.sources:
+        if not top.get(s):
+            top[s] = top_trees(ctx, ev[s])
     lp = {s: math.log(1.0 / len(space.sources)) for s in space.sources}
     scores = {s: lp[s] + ev[s].log_Z for s in space.sources}
     tot = logsumexp(list(scores.values()))
@@ -165,6 +266,7 @@ def assemble(ctx: Ctx, ev: Dict[str, Evidence], seconds: float, provenance: Opti
         g = ctx.graph.get("nodes", {}).get(nid, {})
         b["tiers"], b["date_source"] = g.get("tiers", []), g.get("date_source")
     bundle["max_paths"] = max_paths(bundle, ev[best].graphs, ev[best].log_w)
+    bundle["suggested"] = suggested_trees(ctx, ev[best], post.posterior, summ, top, bundle)
     return dict(results=results, bundle=bundle)
 
 

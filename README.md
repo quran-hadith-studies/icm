@@ -766,6 +766,18 @@ What every step also offers (added 2026-10-13):
   per variant unit the most probable ancestral state, elsewhere the witnesses' common text, from the step-3 grids.
   Shown for the best source on the «نتیجه» tab and for any narrator on its own tab, words coloured by confidence.
   The unnamed root's vector comes from `results.ancestral_matn_at_map_source` (the bundle keeps only narrators').
+* **Motif colours in the tree.** `icm/motifs.py`: runs of words that several of the tree's texts share, found over the
+  whole matn without looking at the parts; the same word of the same motif has one colour in every text, a witness's own
+  wording stays uncoloured. Served as the pseudo-stage `runs/<run>/motifs` (worked out when asked, nothing stored);
+  the tree's toolbar switches between motif and part colours.
+* **Suggested trees (شجره‌های پیشنهادی) and the candidate (نامزد بررسی).** From infer 4, `bundle["suggested"]` holds at
+  most six distinct trees (`infer.suggested_trees`: the heaviest of the best source and the best of every other source
+  with posterior ≥ 0.05), each with its exact ancestral states (`text_model.ancestral_marginals`) and witness paths.
+  Distinct means some witness's path differs; particles that differ only off the witnesses' paths count as one tree and
+  their weights are added.
+  The results page lists them, draws two side by side, and shows the one chosen in the tree tabs. The choice is
+  `picks = {infer key: tree id}` in the `phylogeny` decision, written only by `POST /api/project/<pid>/pick`; it is in no
+  stage key, so it makes nothing out of date. Older analyses have no suggestions until «اجرا» is pressed again.
 * **Segmentation (فرازبندی), corrected and confirmed by the user.** The automatic parts are suggestions. Steps 1 and 2 have
   «ویرایش فرازبندی»: the seed as words, a word click takes it out of (or back into) the parts, a click between two words
   cuts or joins; «تأیید همین فرازبندی» confirms the automatic cut. A new cut searches again (`search.run(params.clauses)`,

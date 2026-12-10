@@ -3,7 +3,8 @@
 All values cross the boundary as JSON strings. The protocol, per project:
 
     init(payload)        build the shared context; returns the candidate sources (names, in order)
-    source(i)            annealed SMC for source i; returns log Z / ESS (small); keeps the particles here
+    source(i)            annealed SMC for source i; returns log Z / ESS and its few heaviest trees (small); keeps
+                         the particles here
     graphs(i)            the particles of source i (needed only for the best source)
     finish(light, best)  assemble results + viewer bundle from every source's light evidence and
                          the best source's particles
@@ -36,6 +37,7 @@ def source(i: int) -> str:
     ev = _ctx.source_evidence(int(i))
     _kept[int(i)] = ev
     d = infer.evidence_to_json(ev, with_graphs=False)
+    d["top"] = infer.top_trees(_ctx, ev)                     # the particles stay here; these few go with the evidence
     d["index"], d["seconds"] = int(i), round(time.time() - t0, 1)
     return json.dumps(finite(d))
 
@@ -50,5 +52,6 @@ def finish(light_json: str, best_json: str, seconds: float, provenance_json: str
     ev = {}
     for d in light:
         ev[d["source"]] = best if d["source"] == best.source else infer.evidence_from_json(d)
-    out = infer.assemble(_ctx, ev, round(float(seconds), 1), json.loads(provenance_json))
+    out = infer.assemble(_ctx, ev, round(float(seconds), 1), json.loads(provenance_json),
+                         top={d["source"]: d.get("top") or [] for d in light})
     return json.dumps(finite(out))

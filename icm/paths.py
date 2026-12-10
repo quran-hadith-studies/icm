@@ -14,6 +14,57 @@ def _unk_link(v: str) -> str:
     return f"{UNKNOWN}#{v}"
 
 
+def in_tree(graph: Dict[str, str], src: str, anchor: str) -> Optional[List[str]]:
+    """The path source -> anchor in a tree given as {student: teacher} (the ``map_graph`` format)."""
+    path, v, seen = [anchor], anchor, {anchor}
+    while v != src:
+        u = graph.get(v)
+        if u is None or u in seen:
+            return None
+        if u == UNKNOWN and src != UNKNOWN:
+            path += [_unk_link(v), src]
+            break
+        path.append(u)
+        seen.add(u)
+        v = u
+    return list(reversed(path))
+
+
+def _edge_p(ep: Dict[str, float], u: str, v: str) -> Optional[float]:
+    if u.startswith(UNKNOWN + "#"):
+        return ep.get(f"{UNKNOWN}>{v}")
+    if v.startswith(UNKNOWN + "#"):
+        return 1.0
+    return ep.get(f"{u}>{v}")
+
+
+def _entry(a: dict, path: Optional[List[str]], src: str, ep: Dict[str, float], mass=None, dp_path=None, map_path=None, **more) -> dict:
+    """One witness's path next to the chain it records."""
+    rec, anchor = list(a["sanad"]), a["anchor"]
+    wid = a.get("wid") or str(a["id"]).split("#")[0]
+    if not path:
+        return dict(wid=wid, anchor=anchor, recorded=rec, path=None, mass=None, dp_path=dp_path, map_path=map_path)
+    named = [n for n in path if not n.startswith(UNKNOWN)]
+    return dict(
+        wid=wid, anchor=anchor, recorded=rec, path=path, mass=None if mass is None else round(mass, 4),
+        dp_path=dp_path, map_path=map_path,
+        edge_probs=[None if p is None else round(p, 4) for p in (_edge_p(ep, u, v) for u, v in zip(path, path[1:]))],
+        same_as_recorded=named[-len(rec):] == rec and all(n in rec or n == src for n in named),
+        diff=dict(only_recorded=[n for n in rec if n not in path],
+                  only_path=[n for n in path if n not in rec and n != src],
+                  source_above=src not in rec), **more)
+
+
+def tree_paths(bundle: dict, graph: Dict[str, str], source: str, edge_prob: Optional[Dict[str, float]] = None) -> dict:
+    """Every witness's path in one given tree, in the shape of ``max_paths``. ``edge_prob``: only when it was computed
+    under the same source."""
+    out = dict(method="tree", source=source, n_particles=None, paths={})
+    for a in bundle.get("attestations") or []:
+        path = in_tree(graph, source, a["anchor"])
+        out["paths"][a["id"]] = _entry(a, path, source, edge_prob or {}, dp_path=path, map_path=path)
+    return out
+
+
 def max_paths(bundle: dict, graphs: Optional[Sequence] = None, log_w: Optional[Sequence[float]] = None) -> dict:
     """The maximum path (طریق بیشینه) of every witness: the chain from the most probable source down to the
     witness's collector that the posterior favours, next to the chain the witness records. Post-processing of the
@@ -74,27 +125,6 @@ def max_paths(bundle: dict, graphs: Optional[Sequence] = None, log_w: Optional[S
             v, guard = u, guard + 1
         return list(reversed(path))
 
-    def map_path(anchor: str) -> Optional[List[str]]:
-        path, v, seen = [anchor], anchor, {anchor}
-        while v != src:
-            u = mapg.get(v)
-            if u is None or u in seen:
-                return None
-            if u == UNKNOWN and src != UNKNOWN:
-                path += [_unk_link(v), src]
-                break
-            path.append(u)
-            seen.add(u)
-            v = u
-        return list(reversed(path))
-
-    def edge_p(u: str, v: str) -> Optional[float]:
-        if u.startswith(UNKNOWN + "#"):
-            return ep.get(f"{UNKNOWN}>{v}")
-        if v.startswith(UNKNOWN + "#"):
-            return 1.0
-        return ep.get(f"{u}>{v}")
-
     # particles: the modal path of every witness and its weighted share
     modal: Dict[str, tuple] = {}
     if graphs:
@@ -123,26 +153,14 @@ def max_paths(bundle: dict, graphs: Optional[Sequence] = None, log_w: Optional[S
         out.update(method="particles", n_particles=len(graphs))
 
     for a in atts:
-        rec, anchor = list(a["sanad"]), a["anchor"]
+        anchor = a["anchor"]
         dp = dp_path(anchor)
-        mp = map_path(anchor)
+        mp = in_tree(mapg, src, anchor)
         if a["id"] in modal:
             path, mass, n_alt = modal[a["id"]]
         else:
             path, mass, n_alt = dp, None, None
-        if not path:
-            out["paths"][a["id"]] = dict(wid=a.get("wid") or str(a["id"]).split("#")[0], anchor=anchor, recorded=rec,
-                                         path=None, mass=None, dp_path=dp, map_path=mp)
-            continue
-        named = [n for n in path if not n.startswith(UNKNOWN)]
-        out["paths"][a["id"]] = dict(
-            wid=a.get("wid") or str(a["id"]).split("#")[0], anchor=anchor, recorded=rec, path=path,
-            mass=None if mass is None else round(mass, 4), n_alternatives=n_alt,
-            dp_path=dp, dp_score=round(math.exp(-dist[anchor]), 4) if anchor in dist else None, map_path=mp,
-            edge_probs=[None if p is None else round(p, 4) for p in (edge_p(u, v) for u, v in zip(path, path[1:]))],
-            same_as_recorded=named[-len(rec):] == rec and all(n in rec or n == src for n in named),
-            diff=dict(only_recorded=[n for n in rec if n not in path],
-                      only_path=[n for n in path if n not in rec and n != src],
-                      source_above=src not in rec))
+        more = dict(n_alternatives=n_alt, dp_score=round(math.exp(-dist[anchor]), 4) if anchor in dist else None) if path else {}
+        out["paths"][a["id"]] = _entry(a, path, src, ep, mass=mass, dp_path=dp, map_path=mp, **more)
     return out
 

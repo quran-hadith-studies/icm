@@ -40,6 +40,7 @@ FIELDS = {
     ("phylogeny", "dates"): (8, 8), ("phylogeny", "chain_edits"): (8, 8), ("phylogeny", "deleted"): (8, 8),
     ("phylogeny", "preset"): (9, 9), ("phylogeny", "compute"): (9, 9),
     ("phylogeny", "build"): None, ("phylogeny", "confirmed"): None,           # the run buttons of steps 8 and 9 write these: they are the run itself
+    ("phylogeny", "picks"): None,                                              # which suggested tree the researcher examines: changes nothing computed
 }
 DEFAULT = {"search": (1, 2), "parts": (6, 6), "selection": (3, 6), "identities": (7, 7), "narrators": (7, 7), "phylogeny": (8, 8)}
 

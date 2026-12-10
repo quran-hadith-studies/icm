@@ -159,6 +159,39 @@ def _prune_column(col: np.ndarray, k: int, tree, model: VariantModel,
 
 
 # ---- section 11 ----------------------------------------------------------
+def ancestral_marginals(X: np.ndarray, tree, model: VariantModel,
+                        leaf_weights: Optional[np.ndarray] = None,
+                        leaf_branch: float = 1.0) -> Dict[str, list]:
+    """P(A_{v,k} = a | X, tree) for every node v and unit k of ONE graph, exactly: one pass up (as the likelihood)
+    and one down. Returns {node: [a probability vector per unit]}."""
+    order = tree.postorder()
+    out: Dict[str, list] = {v: [] for v in order}
+    for k in range(X.shape[1]):
+        m = model.specs[k].n_states
+        T = model.transition(k, 1.0)
+        L: Dict[str, np.ndarray] = {}
+        for v in order:
+            vec = np.ones(m)
+            for i in tree.leaves_at(v):
+                lv = model.transition(k, leaf_branch) @ _leaf_vector(int(X[i, k]), m)
+                w = 1.0 if leaf_weights is None else float(leaf_weights[i])
+                vec = vec * (lv ** w if w != 1.0 else lv)
+            for c in tree.children(v):
+                vec = vec * (T @ L[c])
+            s = vec.sum()
+            L[v] = vec / s if s > 0 else vec
+        root = model.root_distribution(k) * L[tree.root]
+        P = {tree.root: root / root.sum() if root.sum() > 0 else root}
+        for v in reversed(order):                     # every parent before its children
+            for c in tree.children(v):
+                M = T * L[c]                          # M[a, b] ~ P(child = b | parent = a, the child's subtree)
+                n = M.sum(axis=1, keepdims=True)
+                P[c] = P[v] @ np.divide(M, n, out=np.zeros_like(M), where=n > 0)
+        for v in order:
+            out[v].append(P[v])
+    return out
+
+
 def sample_ancestral_states(X: np.ndarray, tree, model: VariantModel,
                             rng: np.random.Generator,
                             branch_lengths=None,

@@ -7,7 +7,7 @@ try:
     from fastapi.testclient import TestClient
 except ImportError:
     print("fastapi not installed: skipped"); sys.exit(0)
-from icm import client, config, jobs, project
+from icm import client, config, jobs, pipeline, project, wizard
 from icm.api import make_router
 
 TOKEN = "t" * 32
@@ -63,6 +63,38 @@ def test_input_access_and_result_flow():
         stored = project.stage_get(pid, "infer", "k1")
         assert stored["results"]["provenance"]["kind"] == "browser" and stored["results"]["provenance"]["user"] == "alice"
         assert jobs.active(pid)["status"] == "queued"                # the worker finalises
+    finally:
+        shutil.rmtree(d)
+
+
+def test_motifs_and_candidate_tree():
+    """The tree's motifs are served with the run, and the owner's chosen tree is kept without making anything stale."""
+    c, pid, d = setup()
+    try:
+        assert c.post(f"/icm/api/project/{pid}/compute-result", json=real_result(), headers=H("alice")).status_code == 200
+        rid = project.write_run(pid, project.versions(pid), dict(search="s1", graph="g1", infer="k1"))
+        p = project.load(pid); p.update(status="finalized", current_run=rid); project.save(p)
+        base = f"/icm/api/project/{pid}"
+        m = c.get(f"{base}/runs/{rid}/motifs").json()
+        assert m["motifs"] and set(m["marks"]) <= set(FX["texts"])
+        trees = c.get(f"{base}/runs/{rid}/viz").json()["suggested"]
+        assert c.get(f"{base}/runs/{rid}/pick").json() == dict(key="k1", tree=None)
+        tid = trees[-1]["id"]
+        assert c.post(f"{base}/pick", json=dict(run=rid, tree=tid), headers=H("bob")).status_code == 403
+        assert c.post(f"{base}/pick", json=dict(run=rid, tree="nope"), headers=H("alice")).status_code == 400
+        assert c.post(f"{base}/pick", json=dict(run="../x", tree=tid), headers=H("alice")).status_code == 404
+        r = c.post(f"{base}/pick", json=dict(run=rid, tree=tid), headers=H("alice"))
+        assert r.status_code == 200, r.text
+        assert c.get(f"{base}/runs/{rid}/pick").json()["tree"] == tid          # the run is older than the choice
+        manifest = project.read(os.path.join(project.pdir(pid), "runs", rid, "manifest.json"))
+        vers, D = pipeline.snapshot(pid)
+        assert wizard.changed(pid, vers, D, manifest["versions"]) == []
+        # a later save of the same decision keeps it
+        assert c.post(f"{base}/decide/phylogeny", json=dict(payload=dict(dates={}, chain_edits={})), headers=H("alice")).status_code == 200
+        assert project.decision(pid, "phylogeny")["picks"] == {"k1": tid}
+        assert c.post(f"{base}/pick", json=dict(run=rid, tree=None), headers=H("alice")).status_code == 200
+        assert c.get(f"{base}/runs/{rid}/pick").json()["tree"] is None
+        assert "picks" not in project.decision(pid, "phylogeny")
     finally:
         shutil.rmtree(d)
 

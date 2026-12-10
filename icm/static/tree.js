@@ -3,10 +3,14 @@
    ICMTree.make(o) -> {root, redraw, select, selectEdge, bring, setLens, setMapOnly, setFilter, setBranch, setPath}
      o.narrators {nid: {name, death:[lo,hi]|null, year?}}   o.nodes {nid: {tiers, date_source}} (optional: kinds and dates)
      o.attestations [{sanad: [nid source -> collector], collection, text?}]
-     o.verdict {edgeProb, mapGraph, edges, sources: {nid: {posterior, log_Z}}, mapSource}  the model's results (step 6)
+     o.verdict {edgeProb, mapGraph, edges, sources: {nid: {posterior, log_Z}}, mapSource, mapName?}  the model's results
+       (step 6); mapName: what to call mapGraph when it is another tree than the most probable one
      o.onNode(nid) o.onBook(ai) o.onEdge(key) o.onOrigin()  o.prefKey  o.name(nid)  o.search (a search box)
-     o.texts(ai) -> {matn, marks: [[start, end, part]], ref?: {marker}} | null: the text of each attestation, drawn after the
-       book names at the end of its chain, each part of the seed in its colour (the colours of steps 2 and 3)
+     o.texts(ai) -> {matn, marks: [[start, end, part]], motifs?: [[start, end, motif, hue]], ref?: {marker}} | null: the
+       text of each attestation, drawn after the book names at the end of its chain. Two colourings, chosen in the tools:
+       by motif (the same shared words have one colour in every text, whatever the parts; hovering one shows it
+       everywhere) or by the parts of the seed (the colours of steps 2 and 3)
+     o.diff  Set of nids whose teacher differs from the tree this one is compared with: their incoming edge stands out
 
    Two shapes: a tree of chains from their first narrator (no crossings; a narrator reached by two routes appears
    twice, hovering rings all his places), or one node per narrator under the teacher most chains give (other teachers
@@ -32,20 +36,22 @@
   const DATES = [['dated', 'تاریخ‌دار'], ['undated', 'بی‌تاریخ']];
   const HUES = [210, 28, 140, 330, 48, 268, 178, 0, 95, 300, 235, 15], hue = i => HUES[i % HUES.length];
   const TWS = [['0', 'پنهان'], ['340', 'کوتاه'], ['560', 'میانه'], ['900', 'بلند']];
-  /* the part of a text worth showing in one line: from a little before the first coloured part to a little after the last */
-  const pieces = (v, pad = 40) => {
-    const cp = Array.from(v.matn || ''), ms = (v.marks || []).filter(m => m[0] < cp.length), lab = new Array(cp.length).fill(-1);
-    ms.forEach(([a, b, k]) => { for (let j = a; j < b && j < cp.length; j++) lab[j] = k; });
+  /* the part of a text worth showing in one line: from a little before the first coloured range to a little after the
+     last. Returns [string, mark | null] pieces; ``marks`` are [start, end, …] ranges in characters */
+  const pieces = (v, marks, pad = 40) => {
+    const cp = Array.from(v.matn || ''), ms = (marks || []).filter(m => m[0] < cp.length), lab = new Array(cp.length).fill(-1);
+    ms.forEach(([a, b], i) => { for (let j = a; j < b && j < cp.length; j++) lab[j] = i; });
     const a = ms.length ? Math.max(0, Math.min(...ms.map(m => m[0])) - pad) : 0, b = ms.length ? Math.min(cp.length, Math.max(...ms.map(m => m[1])) + pad) : cp.length;
-    const out = a > 0 ? [['… ', -1]] : [];
-    for (let j = a; j < b;) { let e = j; while (e < b && lab[e] === lab[j]) e++; out.push([cp.slice(j, e).join('').replace(/\s+/g, ' '), lab[j]]); j = e; }
-    if (b < cp.length) out.push([' …', -1]);
+    const out = a > 0 ? [['… ', null]] : [];
+    for (let j = a; j < b;) { let e = j; while (e < b && lab[e] === lab[j]) e++; out.push([cp.slice(j, e).join('').replace(/\s+/g, ' '), lab[j] < 0 ? null : ms[lab[j]]]); j = e; }
+    if (b < cp.length) out.push([' …', null]);
     return out;
   };
 
   function make(o) {
     const N = o.narrators, info = n => (o.nodes && o.nodes[n]) || N[n] || {}, ATT = o.attestations, V = o.verdict;
     const P = o.prefKey || 'icm.g', nm = o.name || (n => (N[n] && N[n].name) || n);
+    const mapName = (V && V.mapName) || 'محتمل‌ترین درخت';
     const year = n => { const d = N[n] && N[n].death; return d ? (d[0] + d[1]) / 2 : (N[n] && N[n].year != null ? N[n].year : null); };
     const undated = n => { const ds = info(n).date_source; return ds === undefined ? !(N[n] && N[n].death) : !ds || ds === 'interpolated'; };
     const cat = n => { const t = info(n).tiers;
@@ -61,6 +67,9 @@
     let pathNodes = null, pathLabel = '';
     const TXT = o.texts || null;
     let txtW = TXT ? +pref(P + 'tw', '560') || 0 : 0;
+    const hasMotifs = !!TXT && ATT.some((a, i) => ((TXT(i) || {}).motifs || []).length);
+    let colorBy = pref(P + 'cm', 'motif');
+    const byMotif = () => hasMotifs && colorBy === 'motif';
     const heads = [...new Set(ATT.map(a => a.sanad[0]))].sort((a, b) => ATT.filter(x => x.sanad[0] === b).length - ATT.filter(x => x.sanad[0] === a).length);
     const used = ai => {
       const a = ATT[ai];
@@ -123,7 +132,7 @@
       }
     }
 
-    /* the text(s) of the chains that end at x, one line, the seed's parts in their colours; placed after the label */
+    /* the text(s) of the chains that end at x, one line, coloured by motif or by part; placed after the label */
     function matnText(x, cy, TW) {
       const seen = new Set(), full = [], max = Math.round(TW / 6.5);
       const t = sv('text', { x: 0, y: cy + 4, class: 'mt', 'text-anchor': 'start', direction: 'rtl', 'data-matn': x.ends[0] });
@@ -134,10 +143,13 @@
         seen.add(v.matn);
         if (v.ref) t.append(sv('tspan', { class: 'ref' }, `«${v.ref.marker}» `));
         let left = Math.max(20, Math.round(max / (x.ends.length > 1 ? 2 : 1)));
-        for (const [str, k] of pieces(v)) {
+        const mo = byMotif();
+        for (const [str, m] of pieces(v, mo ? v.motifs : v.marks)) {
           if (left <= 0) break;
           const cut = str.length > left ? str.slice(0, left) + '…' : str; left -= str.length;
-          t.append(sv('tspan', k < 0 ? { class: 'plain' } : { class: 'cl', style: `--h:${hue(k)}` }, cut));
+          const at = !m ? { class: 'plain' } : !mo ? { class: 'cl', style: `--h:${hue(m[2])}` }
+            : m[3] < 0 ? { class: 'mo other', 'data-m': m[2] } : { class: 'cl mo', style: `--h:${hue(m[3])}`, 'data-m': m[2] };
+          t.append(sv('tspan', at, cut));
         }
         full.push((ATT[ai].collection ? ATT[ai].collection + ': ' : '') + (v.ref ? `«${v.ref.marker}» ` : '') + v.matn.replace(/\s+/g, ' '));
       });
@@ -188,16 +200,16 @@
         if (x.parent === B.T) return;
         const d = link(X(x.parent), Y(x.parent), X(x), Y(x)), vd = verdict(x.parent.nid, x.nid);
         const onPath = pairs.has(vd.k); if (onPath) drawnPairs.add(vd.k);
-        const p = sv('path', { d, class: 'e' + (x.skip ? ' skip' : '') + (vd.map ? ' map' : '') + (vd.low ? ' low' : '') + (selEdge === vd.k ? ' sel' : '') + (onPath ? ' mp' : ''), 'stroke-width': 1 + Math.log2(x.atts.length) });
+        const p = sv('path', { d, class: 'e' + (x.skip ? ' skip' : '') + (vd.map ? ' map' : '') + (vd.low ? ' low' : '') + (selEdge === vd.k ? ' sel' : '') + (onPath ? ' mp' : '') + (o.diff && o.diff.has(x.nid) ? ' diff' : ''), 'stroke-width': 1 + Math.log2(x.atts.length) });
         if (vd.q !== undefined) p.setAttribute('stroke-opacity', (0.25 + 0.7 * vd.q).toFixed(2));
         edgeOf.set(x, p); svg.append(p);
         if (!x.skip && V && V.edges && V.edges[vd.k]) {
           const h = sv('path', { d, class: 'ehit', 'data-edge': vd.k });
-          h.append(sv('title', {}, `${nm(x.parent.nid)} ← ${nm(x.nid)}\nاحتمال پسین ${vd.q === undefined ? '—' : fa(vd.q.toFixed(3))}${vd.map ? ' · در محتمل‌ترین درخت' : ''}\nبرای جزئیات یال بزنید.`));
+          h.append(sv('title', {}, `${nm(x.parent.nid)} ← ${nm(x.nid)}\nاحتمال پسین ${vd.q === undefined ? '—' : fa(vd.q.toFixed(3))}${vd.map ? ' · در ' + mapName : ''}\nبرای جزئیات یال بزنید.`));
           svg.append(h);
         } else if (x.skip) p.append(sv('title', {}, `${fa(x.skip)} راوی پنهان میان این دو`));
       });
-      B.extra.forEach(([u, v, s]) => { if (on.has(u) && on.has(v)) { const vd = verdict(u.nid, v.nid), onP = pairs.has(vd.k); if (onP) drawnPairs.add(vd.k); svg.append(sv('path', { d: link(X(u), Y(u), X(v), Y(v)), class: 'e sec' + (s ? ' skip' : '') + (vd.map ? ' map' : '') + (onP ? ' mp' : '') })); } });
+      B.extra.forEach(([u, v, s]) => { if (on.has(u) && on.has(v)) { const vd = verdict(u.nid, v.nid), onP = pairs.has(vd.k); if (onP) drawnPairs.add(vd.k); svg.append(sv('path', { d: link(X(u), Y(u), X(v), Y(v)), class: 'e sec' + (s ? ' skip' : '') + (vd.map ? ' map' : '') + (onP ? ' mp' : '') + (o.diff && o.diff.has(v.nid) ? ' diff' : '') })); } });
       if (pathNodes) {                                 /* steps of the maximum path that no drawn chain has: dashed */
         const at = n => shown.find(x => x.nid === n);
         pairs.forEach(k => {
@@ -238,7 +250,7 @@
         svg.append(g);
         if (TW && leaf && x.ends.length) { const m = matnText(x, cy, TW); if (m) { svg.append(m); placed.push([t, m, cx]); } }
       });
-      SVG = svg;
+      SVG = svg; motifOn = null;
       box.replaceChildren(svg);
       /* each text right after its chain's book names (measured now that they are drawn) */
       const putTexts = () => placed.forEach(([lab, m, cx]) => { let bx = null; try { const bb = lab.getBBox(); if (bb.width) bx = bb.x; } catch (_) { /* not rendered */ }
@@ -258,6 +270,16 @@
       SVG.querySelectorAll('circle.twin').forEach(c => c.classList.remove('twin'));
       if (twin && (dots[twin] || []).length > 1) dots[twin].forEach(c => c.classList.add('twin'));
     }
+    /* the motif under the pointer stands out in every text */
+    let motifOn = null;
+    function hotMotif(m) {
+      if (!SVG || m === motifOn) return;
+      motifOn = m;
+      SVG.classList.toggle('mhot', m !== null);
+      SVG.querySelectorAll('tspan[data-m]').forEach(t => t.classList.toggle('same', t.getAttribute('data-m') === m));
+    }
+    box.addEventListener('mouseover', e => { const m = e.target.closest('[data-m]'); hotMotif(m ? m.getAttribute('data-m') : null); });
+    box.addEventListener('mouseleave', () => hotMotif(null));
     const keep = f => { const l = box.scrollLeft, t = box.scrollTop; f(); box.scrollLeft = l; box.scrollTop = t; };
     function reveal(q) {
       const e = box.querySelector(q); if (!e) return;
@@ -280,8 +302,10 @@
       const it = (cls, t) => hh('span', {}, hh('i', { class: cls }), t);
       legend.replaceChildren(...[
         pathNodes ? hh('span', { class: 'pathl' }, hh('i', { class: 'mp' }), (pathLabel || 'طریق بیشینه') + ' (خط‌چین: گامی که در سندها نیست) ', hh('button', { type: 'button', class: 'small', onclick: () => { pathNodes = null; keep(draw); } }, 'برداشتن')) : null,
-        V ? it('map', 'یال در محتمل‌ترین درخت') : null, V ? it('low', 'احتمال پسین زیر ۰٫۵') : null, it('skip', 'راوی پنهان میان دو نام'),
+        V ? it('map', 'یال در ' + mapName) : null, V ? it('low', 'احتمال پسین زیر ۰٫۵') : null, it('skip', 'راوی پنهان میان دو نام'),
         shape === 'graph' ? it('sec', 'استاد دیگر (خط‌چین)') : null, V && V.sources ? hh('span', {}, hh('i', { class: 'ring' }), 'نامزد مبدأ (اندازه = احتمال)، ★ محتمل‌ترین') : null,
+        o.diff ? it('diff', 'استادی که در درخت دیگر فرق دارد') : null,
+        txtW && byMotif() ? hh('span', {}, 'رنگ متن: هر رنگ یک موتیف (واژه‌های مشترک متن‌ها)؛ خاکستریِ پررنگ: موتیف‌های کوچک‌تر. نشانگر را رویش ببرید.') : null,
         hh('span', {}, hh('i', { class: 'bk' }), 'نام کتاب (متن)'), hh('span', { class: 'muted' }, 'ضخامت یال = شمار سندها · دایره‌ی توخالی = بی‌تاریخ'),
         lens && lens.legend ? hh('span', { class: 'lensl' }, lens.legend) : null].filter(Boolean));
     }
@@ -301,12 +325,13 @@
       tools.replaceChildren(
         hh('div', { class: 'toolbar' }, q, br, 'محور افقی: ', seg(mode, [['time', 'زمان'], ['gen', 'جای در درخت']], v => { mode = v; setPref(P + 'mode', v); draw(); }),
           ' شکل: ', seg(shape, [['tree', 'درخت بی‌تقاطع'], ['graph', 'هر راوی یک بار']], v => { shape = v; setPref(P + 'shape', v); draw(); }),
-          V ? hh('label', { class: 'small', title: 'یال‌های بیرون از محتمل‌ترین درخت کم‌رنگ شوند' }, hh('input', { type: 'checkbox', checked: mapOnly, onchange: ev => { mapOnly = ev.target.checked; keep(draw); } }), ' فقط درخت بیشینه') : null,
+          V ? hh('label', { class: 'small', title: `یال‌های بیرون از ${mapName} کم‌رنگ شوند` }, hh('input', { type: 'checkbox', checked: mapOnly, onchange: ev => { mapOnly = ev.target.checked; keep(draw); } }), V.mapName ? ` فقط ${mapName}` : ' فقط درخت بیشینه') : null,
           ' ', depthSel, ' ',
           hh('span', { class: 'seg' }, hh('button', { type: 'button', class: 'small', title: 'کوچک‌نمایی', onclick: zf(z => z / 1.25) }, '−'),
             hh('button', { type: 'button', class: 'small', title: 'پهنای کل درخت در کادر', onclick: () => { const vb = SVG && SVG.viewBox.baseVal; if (vb) zf(() => (box.clientWidth - 4) / vb.width)(); } }, 'کل درخت'),
             hh('button', { type: 'button', class: 'small', title: 'بزرگ‌نمایی', onclick: zf(z => z * 1.25) }, '+')),
           TXT ? [' متن‌ها: ', seg(String(txtW), TWS, v => { txtW = +v; setPref(P + 'tw', v); keep(draw); })] : null,
+          hasMotifs && txtW ? [' رنگ متن: ', seg(colorBy, [['motif', 'موتیف‌ها'], ['part', 'بخش‌ها']], v => { colorBy = v; setPref(P + 'cm', v); keep(draw); })] : null,
           o.extraTools ? o.extraTools() : null),
         hh('div', { class: 'toolbar' }, 'نمایش: ', hasTiers ? [CATS.map(chip), hh('span', { class: 'muted' }, ' | ')] : null, DATES.map(chip)));
     }

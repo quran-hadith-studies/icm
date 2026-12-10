@@ -22,7 +22,7 @@ SITE = "https://ebadollah.ir"
 VERSION = 1
 STEPS = ["seed", "selection", "alignment", "identities", "phylogeny", "analysis"]
 NEEDS = dict(seed=["search"], selection=["search"], alignment=["align", "search"], identities=["identify", "align", "search"],
-             phylogeny=["graph"], analysis=["results", "viz", "graph", "align", "search"])
+             phylogeny=["graph"], analysis=["results", "viz", "graph", "align", "search", "motifs", "pick"])
 MAX_CARDS = 800
 MAX_TEXTS = 600
 
