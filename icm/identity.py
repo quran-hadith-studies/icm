@@ -1360,11 +1360,11 @@ except (FileNotFoundError, KeyError, ValueError):
     GPT_PLACES = {}
 GPT_PREC = 0.95              # not measured: 34 of 34 read by hand (the riskiest: not our candidate, beside neither settled neighbour)
 GPT_UNSURE_PREC = 0.8
-AUTO_SRC_FA["gpt_research"] = ("این جای سند را پژوهشگری در ChatGPT تک‌به‌تک خوانده است (متنِ حدیث، چاپ‌های دیگرِ کتاب، کتاب‌های رجال، نقل‌های همانند) "
+AUTO_SRC_FA["gpt_research"] = ("این جای سند را یک پژوهشگرِ هوش مصنوعی تک‌به‌تک خوانده است (متنِ حدیث، چاپ‌های دیگرِ کتاب، کتاب‌های رجال، نقل‌های همانند) "
                                "و این شخص را با منبع یافته است (data/gpt_research.json؛ شرح و منابع در جدولِ chain_narrator_research)")
 AUTO_SRC_FA["gpt_cited"] = ("همان پژوهش؛ ولی این‌جا نامِ نویسنده‌ی کتابی است که نقل شده («رواه مسلم»، «أحمد في مسنده»)، نه شنیدن از او: "
                             "شخص همین است، ولی با راویِ کنارش جفتِ استاد و شاگرد شمرده نمی‌شود")
-SUGG_FA["gpt_research_unsure"] = ("پژوهشگر در ChatGPT این شخص را پیشنهاد کرده، ولی گمانی است، یا خودش آن را نگه داشته (جای نشانه در متن روشن نبود)، "
+SUGG_FA["gpt_research_unsure"] = ("پژوهشگرِ هوش مصنوعی این شخص را پیشنهاد کرده، ولی گمانی است، یا از دورِ سریع‌تر و کم‌دقت‌تری است، یا خودش آن را نگه داشته، "
                                   "یا جا باید با جای دیگری یکی شود (data/gpt_research.json)")
 
 
