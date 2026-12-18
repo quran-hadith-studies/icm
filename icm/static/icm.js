@@ -1806,7 +1806,7 @@ const panels = {
         el('div', { class: 'suga' }, el('span', { class: 'chip ' + sg.confidence, title: 'اطمینان پیشنهاد' }, 'اطمینان ' + CONF[sg.confidence]),
           !c.can ? null : ok ? [el('span', { class: 'small good' }, '✓ پذیرفته'), el('button', { class: 'small', onclick: () => undo(sg) }, 'واگرد')]
             : gone ? el('button', { class: 'small', onclick: () => { dismissed.delete(sg.id); draw(); } }, 'بازگرداندن')
-            : [p.op === 'exclude' && (S.seed.wid === p.wid || S.seeds.includes(p.wid)) ? el('span', { class: 'small muted' }, 'حدیث‌های فهرست مرحله‌ی ۱ را نمی‌توان کنار گذاشت')
+            : [p.op === 'exclude' && (S.seed.wid === p.wid || (S.seeds || []).includes(p.wid)) ? el('span', { class: 'small muted' }, 'حدیث‌های فهرست مرحله‌ی ۱ را نمی‌توان کنار گذاشت')
               : el('button', { class: 'small primary', onclick: () => accept(sg) }, OPFA[p.op]),
               el('button', { class: 'small', onclick: () => { dismissed.add(sg.id); draw(); } }, 'رد')]));
     };
