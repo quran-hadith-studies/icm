@@ -185,6 +185,12 @@ def _vview(name: str) -> Optional["version.View"]:
         return None
 
 
+def _vgroups(name: str) -> Optional["version.Groups"]:
+    """Like ``_vview`` for reading single groups only (cheap)."""
+    path = version.version_path(_vdir(), name)
+    return version.Groups(path) if name != "raw" and os.path.exists(path) else None
+
+
 def _vcheck(name: str, editable: bool = False) -> None:
     if not version.NAME_RE.fullmatch(name):
         raise HTTPException(404, "unknown version")
@@ -561,7 +567,7 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
             out = person_full(c, pid, unify=version not in ("", "raw"))
             if version:
                 _vcheck(version)
-                view = _vview(version)
+                view = _vgroups(version)
                 seen, groups = set(), []
                 for x in out["person"]["ext"]:
                     if x.split(":")[0] not in version_mod.SOURCE_KINDS:
@@ -706,7 +712,7 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
         if not EXT_RE.match(id):
             raise HTTPException(400, "id must look like kind:id")
         with _db() as c:
-            return group_payload(c, name, _vview(name), id)
+            return group_payload(c, name, _vgroups(name), id)
 
     # -- write -----------------------------------------------------------------------------------
     def _fields(v) -> list:

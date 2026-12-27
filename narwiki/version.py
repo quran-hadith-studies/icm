@@ -488,6 +488,29 @@ def evaluate(out_path: str, narrators_db: Optional[str], kg_db: Optional[str], d
     return ev
 
 
+class Groups:
+    """``View.group`` read straight from the version file (indexed), for a page that shows one person: no loading of the whole version."""
+
+    def __init__(self, path: str):
+        self.path = path
+
+    def group(self, ext: str) -> Optional[dict]:
+        c = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        try:
+            kind, _, ext_id = ext.partition(":")
+            r = c.execute("select p.id, p.canon, p.name from ext x join person p on p.id=x.person_id where x.kind=? and x.ext_id=?", (kind, ext_id)).fetchone()
+            if r is None:
+                return None
+            ms = [dict(id=f"{k}:{e}", kind=k, rule=rule, score=score) for k, e, rule, score in c.execute(
+                "select kind, ext_id, rule, score from ext where person_id=? order by kind, ext_id", (r[0],))]
+            ids = json.dumps([m["id"] for m in ms])
+            edges = [dict(a=a, b=b, rule=rule, score=score, evidence=json.loads(ev) if ev else None) for a, b, rule, score, ev in c.execute(
+                "select a, b, rule, score, evidence_json from edge where a in (select value from json_each(?1)) or b in (select value from json_each(?1)) order by rowid", (ids,))]
+            return dict(person_id=r[0], canon=r[1], name=r[2], members=ms, edges=edges)
+        finally:
+            c.close()
+
+
 class View:
     """A built version file loaded read-only into memory: groups, edges and conflicts, for the wiki's API."""
 

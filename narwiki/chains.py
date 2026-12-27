@@ -77,10 +77,11 @@ def overview(wiki_id: int, limit: int = 400) -> Optional[dict]:
         p = c.execute("select * from person where id=?", (pid,)).fetchone() if pid else None
         if p is None:
             return None
-        tiers = dict(c.execute("select tier in ('exact','auto'), count(distinct hid) from place where person=? and role='narrator' group by 1", (pid,)).fetchall())
+        # n_hadith counts the sure links; the few others have their own small index (place_guess)
+        guess = c.execute("select count(distinct hid) from place where person=? and role='narrator' and tier not in ('exact','auto')", (pid,)).fetchone()[0]
         books = [dict(code=r["code"], title=r["title"], death=r["death"], tradition=r["tradition"], n=r["n"]) for r in c.execute(
             "select b.code, b.title, b.death, b.tradition, bp.n from book_person bp join book b on b.b=bp.b where bp.person=? order by bp.n desc, b.b", (pid,))]
-        return dict(id=pid, n_hadith=p["n_hadith"], n_sure=tiers.get(1, 0), n_suggested=tiers.get(0, 0), n_books=p["n_books"],
+        return dict(id=pid, n_hadith=p["n_hadith"], n_sure=p["n_hadith"] or 0, n_suggested=guess, n_books=p["n_books"],
                     n_teachers=p["n_teachers"], n_students=p["n_students"], n_shia=p["n_shia"], n_sunni=p["n_sunni"], books=books,
                     teachers=_neigh(c, pid, "teachers", limit), students=_neigh(c, pid, "students", limit))
     finally:
