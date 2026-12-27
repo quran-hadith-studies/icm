@@ -275,10 +275,24 @@ def version_suggestions(c, name: str, kind: str, status: str, limit: int, offset
     return dict(version=name, total=len(keep), items=items, counts=counts)
 
 
-def person_full(c, pid: int) -> dict:
+def person_full(c, pid: int, unify: bool = False) -> dict:
+    """The person page. ``unify``: with the ids, values and sources of every wiki person shown as one with this one
+    (``chains.members``), under the person they are shown as; ``also`` lists the other records."""
     p = store.get_person(c, pid, include_retired=True)
     if p is None:
         raise HTTPException(404, "no such person")
+    also = []
+    if unify and p["status"] == "active":
+        group = [q for q in (store.get_person(c, i, include_retired=True) for i in chains.members(p["id"])) if q and q["status"] == "active"]
+        if group:
+            p = dict(group[0], requested=pid)
+            for q in group[1:]:
+                if q["id"] == p["id"] or q["id"] in [x["id"] for x in also]:
+                    continue
+                also.append(dict(id=q["id"], display_name=q["display_name"], ext=q["ext"]))
+                p["ext"] = p["ext"] + [x for x in q["ext"] if x not in p["ext"]]
+                p["fields"] = p["fields"] + q["fields"]
+    ids = [p["id"]] + [x["id"] for x in also]
     fields = [f for f in p["fields"] if f["status"] == "current"]
     retired = [f for f in p["fields"] if f["status"] != "current"]
     cards = [_card(x) for x in p["ext"] if x.split(":")[0] in ("noor", "kg")]
@@ -300,7 +314,8 @@ def person_full(c, pid: int) -> dict:
     return dict(person=p, cards=cards,
                 teachers=sorted(neigh["teachers"].values(), key=lambda d: -d["n"]),
                 students=sorted(neigh["students"].values(), key=lambda d: -d["n"]),
-                suggestions=store.suggestions(c, status="", person=p["id"], limit=100, order="score")["items"],
+                also=also, suggestions=[s for i in ids for s in store.suggestions(c, status="", person=i, limit=100, order="score")["items"]
+                                        if not (also and s["a_now"] in ids and s["b_now"] in ids)],
                 chains=chains.overview(p["id"]), projects=icm_projects(p["ext"]), counts=hadith_counts(p["ext"]),
                 n_revisions=c.execute("select count(*) from revision where person_id=? or related_person=?", (p["id"], p["id"])).fetchone()[0])
 
@@ -523,11 +538,12 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
 
     @r.get("/api/search")
     def search(q: str = "", kind: str = "", dated: str = "", sugg: str = "", limit: int = 50, offset: int = 0, tradition: str = "",
-               grade: str = "", tabaqa: str = "", death_from: Optional[int] = None, death_to: Optional[int] = None, sort: str = ""):
+               grade: str = "", tabaqa: str = "", death_from: Optional[int] = None, death_to: Optional[int] = None, sort: str = "", version: str = ""):
         with _db() as c:
             has = chains.attach(c)
             flt = chains.list_filter(tradition, grade, tabaqa[:80], death_from, death_to) if has else None
-            out = store.search(c, q[:200], kind, dated, sugg, max(1, min(limit, 200)), max(0, offset), flt, chains.SORTS.get(sort, "") if has else "")
+            out = store.search(c, q[:200], kind, dated, sugg, max(1, min(limit, 200)), max(0, offset), flt, chains.SORTS.get(sort, "") if has else "",
+                               unify=bool(has and version and version != "raw"))
             if has:
                 for x in out["items"]:
                     x["chains"] = chains.brief(c, x["id"])
@@ -542,7 +558,7 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
     @r.get("/api/person/{pid}")
     def person(pid: int, version: str = ""):
         with _db() as c:
-            out = person_full(c, pid)
+            out = person_full(c, pid, unify=version not in ("", "raw"))
             if version:
                 _vcheck(version)
                 view = _vview(version)
@@ -560,16 +576,20 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
 
     @r.get("/api/person/{pid}/hadiths")
     def person_hadiths(pid: int, src: str = "noor", offset: int = 0, limit: int = 30, sure: str = "", book: str = "",
-                       teacher: Optional[int] = None, student: Optional[int] = None):
+                       teacher: Optional[int] = None, student: Optional[int] = None, version: str = ""):
         if src not in ("noor", "kg", "hadithai", "v02"):
             raise HTTPException(400, "src must be v02, noor, kg or hadithai")
         with _db() as c:
             p = store.get_person(c, pid)
             if p is None:
                 raise HTTPException(404, "no such person")
+            if src != "v02" and version not in ("", "raw"):
+                ext = [f"{k}:{e}" for i in chains.members(p["id"]) for k, e in store.ext_of(c, i)] or p["ext"]
+            else:
+                ext = p["ext"]
         if src == "v02":
             return chains.hadiths(p["id"], max(0, offset), max(1, min(limit, 100)), sure, book[:80], teacher, student)
-        return hadiths(p["ext"], src, max(0, offset), max(1, min(limit, 100)))
+        return hadiths(ext, src, max(0, offset), max(1, min(limit, 100)))
 
     @r.get("/api/person/{pid}/history")
     def person_history(pid: int):
@@ -588,9 +608,9 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
         return icm_projects(p["ext"])
 
     @r.get("/api/person/{pid}/export.html")
-    def person_export(request: Request, pid: int):
+    def person_export(request: Request, pid: int, version: str = ""):
         with _db() as c:
-            data = dict(person=person_full(c, pid), exported=store.now())
+            data = dict(person=person_full(c, pid, unify=version not in ("", "raw")), exported=store.now())
             rid = data["person"]["person"]["id"]
             data["history"] = dict(person=store.summary(c, rid), revisions=store.history(c, rid))
             ext = data["person"]["person"]["ext"]

@@ -291,13 +291,14 @@ def summary(c: sqlite3.Connection, pid: int) -> dict:
 
 
 def search(c: sqlite3.Connection, q: str = "", kind: str = "", dated: str = "", sugg: str = "",
-           limit: int = 50, offset: int = 0, chain_filter=None, sort: str = "") -> dict:
+           limit: int = 50, offset: int = 0, chain_filter=None, sort: str = "", unify: bool = False) -> dict:
     """Active persons matching ``q`` (names, ``noor:12`` / ``kg:5`` / ``wiki:…`` ids or a person number),
     filtered by which databases they are in (``kind``: noor | kg | dirayah | both | noor_only | kg_only | wiki), whether
     a death date is known (``dated``: 1 | 0) and whether a merge suggestion waits (``sugg``: 1).
 
     ``chain_filter`` = (conditions, arguments) on ``ch.person h`` and ``sort`` = an order over it (both from
-    ``chains``; the chains database is attached as ``ch``). Persons unified there are listed once."""
+    ``chains``; the chains database is attached as ``ch``). ``unify``: the persons shown as one there (``ch.person_alias``) are one row, found by any of
+    their names and ids, with all their ids."""
     q = (q or "").strip()
     where, args, join, order = ["p.status='active'"], [], "", "p.n_narr desc, p.id"
     order_args: list = []
@@ -316,7 +317,13 @@ def search(c: sqlite3.Connection, q: str = "", kind: str = "", dated: str = "", 
         args.insert(0, expr)
         order = "(coalesce(p.n_narr, 0) + 1) * (1 + 2 * (p.name_key = ?)) desc, p.id"     # the most attested, exact names x3
         order_args = [name_key(q)]
-    has = lambda k: f"exists (select 1 from person_ext x where x.person_id=p.id and x.kind='{k}')"
+    who = "coalesce(al.id, p.id)" if unify else "p.id"
+    if unify:
+        join += " left join ch.person_alias al on al.wiki_id=p.id"
+        has = lambda k: (f"{who} in (select coalesce(y.id, x.person_id) from person_ext x left join ch.person_alias y on y.wiki_id=x.person_id "
+                         f"where x.kind='{k}')")
+    else:
+        has = lambda k: f"exists (select 1 from person_ext x where x.person_id=p.id and x.kind='{k}')"
     kind_sql = {"noor": has("noor"), "kg": has("kg"), "both": f"{has('noor')} and {has('kg')}",
                 "noor_only": f"{has('noor')} and not {has('kg')}", "kg_only": f"{has('kg')} and not {has('noor')}",
                 "dirayah": has("dirayah"), "wiki": f"not {has('noor')} and not {has('kg')} and not {has('dirayah')}"}
@@ -331,12 +338,27 @@ def search(c: sqlite3.Connection, q: str = "", kind: str = "", dated: str = "", 
         where.append("exists (select 1 from merge_suggestion s where s.status='proposed' and (s.a=p.id or s.b=p.id))")
     cw, ca = chain_filter or ([], [])
     if cw or sort:
-        join += f" {'join' if cw else 'left join'} ch.person h on h.id=p.id"
+        join += f" {'join' if cw else 'left join'} ch.person h on h.id={who}"
         where += cw
         args += ca
         if sort:
             order, order_args = f"{sort}, p.n_narr desc, p.id", []
     base = f"from person p {join} where {' and '.join(where)}"
+    if unify:
+        total = c.execute(f"select count(distinct {who}) {base}", args).fetchone()[0]
+        ids = [r[0] for r in c.execute(f"select g from (select {who} g, row_number() over (order by {order}) rn {base}) group by g order by min(rn) limit ? offset ?",
+                                       (*order_args, *args, int(limit), int(offset)))]
+        items = [summary(c, i) for i in ids]
+        more: dict = {}
+        for w, g in c.execute(f"select wiki_id, id from ch.person_alias where wiki_id<>id and id in ({','.join('?' * len(ids))})", ids):
+            more.setdefault(g, []).append(w)
+        for x in items:
+            for o in (summary(c, w) for w in more.get(x["id"], [])):
+                x["ext"] += o["ext"]
+                x["aliases"] = list(dict.fromkeys(x["aliases"] + [n for n in [o["display_name"], *o["aliases"]] if n != x["display_name"]]))[:3]
+                for k in ("death_lo", "death_hi", "mazhab", "grade"):
+                    x[k] = x[k] or o[k]
+        return dict(total=total, items=items)
     total = c.execute(f"select count(*) {base}", args).fetchone()[0]
     ids = [r[0] for r in c.execute(f"select p.id {base} order by {order} limit ? offset ?", (*args, *order_args, int(limit), int(offset)))]
     return dict(total=total, items=[summary(c, i) for i in ids])

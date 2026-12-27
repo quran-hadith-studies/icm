@@ -77,3 +77,26 @@ def test_without_the_file_the_wiki_is_as_before(env, monkeypatch):  # noqa: F811
     assert not os.path.exists(os.path.join(d, "none.sqlite"))
     assert t.get(f"/narrator/api/person/{r['items'][0]['id']}").json()["chains"] is None
     assert chains.hadiths(1) == dict(total=0, items=[])
+
+
+def test_persons_shown_as_one_are_one_row_and_one_page(linked):
+    t, a, b, c = linked
+    k = sqlite3.connect(config.chains_db())
+    k.execute("update person_alias set id=? where wiki_id=?", (a, b))
+    k.commit()
+    k.close()
+    get = lambda u: t.get("/narrator/api" + u).json()
+    classic, one = get("/search?limit=200"), get("/search?limit=200&version=v1m")
+    assert one["total"] == classic["total"] - 1 == len(one["items"])
+    old = {x["id"]: x for x in classic["items"]}
+    row = {x["id"]: x for x in one["items"]}
+    assert b in old and b not in row and set(row[a]["ext"]) == set(old[a]["ext"]) | set(old[b]["ext"])
+    for q in (old[b]["ext"][0], str(b), old[b]["display_name"]):        # found by the other record's id, number and name
+        assert a in [x["id"] for x in get(f"/search?version=v1m&q={q}")["items"]]
+    assert get("/search?version=v1m&limit=1&offset=1")["items"][0]["id"] == one["items"][1]["id"]
+    p = get(f"/person/{b}?version=v1m")
+    assert p["person"]["id"] == a and p["person"]["requested"] == b and [x["id"] for x in p["also"]] == [b]
+    assert set(p["person"]["ext"]) == set(row[a]["ext"])
+    assert not [s for s in p["suggestions"] if {s["a_now"], s["b_now"]} <= {a, b}]
+    p = get(f"/person/{b}")                                             # editing works on the record itself
+    assert p["person"]["id"] == b and p["also"] == [] and set(p["person"]["ext"]) == set(old[b]["ext"])

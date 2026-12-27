@@ -10,17 +10,13 @@ const $app = document.getElementById('app');
 const FA = '۰۱۲۳۴۵۶۷۸۹';
 const fa = x => x == null ? '' : String(x).replace(/[0-9]/g, d => FA[d]);
 let ME = { user: null, admin: false, open: true };
-/* narrator-database version ("version mode"): the URL's ?version= is the truth; localStorage only remembers the last choice */
-const VKEY = 'narwiki.version';
-const lsGet = () => { try { return localStorage.getItem(VKEY) || ''; } catch (_) { return ''; } };
-const lsSet = v => { try { if (v) localStorage.setItem(VKEY, v); else localStorage.removeItem(VKEY); } catch (_) {} };
-const verFromUrl = () => STATIC ? '' : (new URLSearchParams(location.search).get('version') || '');
-let VER = verFromUrl();
-let VERSIONS = null;
-const withVer = path => !VER || /[?&]version=/.test(path) ? path : path + (path.includes('?') ? '&' : '?') + 'version=' + encodeURIComponent(VER);
+/* The narrator-database version every page shows. Only this one is offered for now; without its file (/api/versions does
+   not list it as built) the pages show the wiki's own records. */
+const VERSION = 'v1m';
+let VER = '', VERSIONS = null;
 const vmeta = () => (VERSIONS || []).find(v => v.name === VER);
-const vLabel = () => { const m = vmeta(); return (m && m.label_fa) || VER; };
-const vEditable = () => !!VER && !STATIC && VER !== 'raw' && (!vmeta() || vmeta().editable);
+const vEditable = () => !!VER && !STATIC && !!(vmeta() || {}).editable;
+const vQ = () => VER ? 'version=' + VER : '';
 const vApi = rest => `/version/${encodeURIComponent(VER)}${rest}`;
 
 /* ---------- helpers ---------- */
@@ -77,17 +73,10 @@ document.getElementById('modal-x').onclick = () => document.getElementById('moda
 document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') e.target.hidden = true; });
 /* in-app link: pushState inside the app, a plain link in an exported file */
 function link(path, ...kids) {
-  return el('a', { href: BASE + withVer(path), onclick: STATIC ? null : (ev => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return; ev.preventDefault(); go(path); }) }, ...kids);
+  return el('a', { href: BASE + path, onclick: STATIC ? null : (ev => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return; ev.preventDefault(); go(path); }) }, ...kids);
 }
-function go(path) { path = withVer(path); if (STATIC) { location.href = BASE + path; return; } history.pushState({}, '', BASE + path); render(); window.scrollTo(0, 0); }
-const url = path => BASE + withVer(path);                      // for history.replaceState
-function setVersion(v) {
-  lsSet(v); VER = v;
-  const u = new URL(location.href);
-  if (v) u.searchParams.set('version', v); else u.searchParams.delete('version');
-  history.pushState({}, '', u.pathname + u.search);
-  render();
-}
+function go(path) { if (STATIC) { location.href = BASE + path; return; } history.pushState({}, '', BASE + path); render(); window.scrollTo(0, 0); }
+const url = path => BASE + path;                      // for history.replaceState
 window.addEventListener('popstate', () => render());
 function help(...kids) { return el('details', { class: 'help' }, el('summary', {}, 'توضیحات'), ...kids); }
 const P = t => el('p', {}, t);
@@ -131,7 +120,7 @@ const PAGE_TITLE = { home: 'جستجوی راویان', suggestions: 'پیشنه
 const fmtTs = t => t ? fa(t.replace('T', ' ').replace('Z', '')) : '';
 
 
-/* ---------- version selector, banner ---------- */
+/* ---------- words for a version's states and rules ---------- */
 const VSTATE_FA = { proposed: 'پیشنهادی', merged: 'ادغام‌شده', rejected: 'ردشده' };
 const RULE_FA = { link_kg: 'پیوند پیشین نور↔گراف', name_chrono: 'نام + تاریخ + سند', noor_dup: 'تکراری نور', kg_dup: 'تکراری گراف', certain_dirayah: 'درایه (قطعی)', noor_kg: 'نور↔گراف', dup: 'تکراری یک پایگاه', dirayah_same_id: 'درایه (شناسه و نام یکسان)',
   dirayah: 'درایه', wiki_merge: 'ادغام ویکی', manual: 'دستی', seed: 'آغازین' };
@@ -139,36 +128,6 @@ const CONFLICT_FA = { one_to_one: 'برنده‌ی دیگری داشت (ادغا
   manual_reject_ignored: 'ردِ دستی اعمال نشد: ویکی خودش این دو را یکی کرده', manual_unknown_id: 'شناسه‌ی ناشناخته برای ویکی', kind_clash: 'دو شناسه از یک پایگاه در یک گروه' };
 const ruleFa = r => RULE_FA[r] || r;
 const DEC_FA = { accept: 'ادغام', reject: 'رد' };
-const VSEL_HELP = () => help(
-  P('«نسخه‌ی راویان» یک پایگاه راویان زنده است که از ویکی ساخته می‌شود: هر شناسه‌ی نور یا گراف دانش در آن به یک گروه (یک راوی) می‌رسد، طبق قاعده‌های آن نسخه (مثلاً v1m: فقط ادغام‌های با اطمینان بالا). پروژه‌های ICM از یکی از این نسخه‌ها می‌خوانند.'),
-  UL('بی انتخاب نسخه، ویکی مثل همیشه کار می‌کند (حالت کلاسیک). با انتخاب نسخه، پیشنهادهای ادغام، صفحه‌ی راوی و ادغام دستی وضعیت همان نسخه را نشان می‌دهند و می‌توانید در آن «ادغام» یا «رد» کنید.',
-    'تصمیم‌ها جدا برای هر نسخه ثبت می‌شوند و فقط روی همان نسخه اثر دارند؛ ادغام‌های خودِ ویکی (صفحه‌ی «ادغام دستی» و دکمه‌های حالت کلاسیک) به نسخه‌ها وابسته نیستند و برای پیراستن ویکی‌اند.',
-    'هر تصمیم فایل نسخه را دوباره می‌سازد (چند ثانیه). چون وضعیت ویکی در فایل عوض می‌شود، پروژه‌های ICM که از آن نسخه می‌خوانند در پیشروی بعدی از مرحله‌ی ۴ دوباره حساب می‌کنند.',
-    'نسخه‌ی «raw» هیچ ادغامی ندارد و فقط‌خواندنی است. انتخاب نسخه در نشانی (?version=) می‌ماند و هنگام رفتن میان صفحه‌ها حفظ می‌شود.'));
-function versionBar() {
-  const sel = document.getElementById('vsel'), ban = document.getElementById('vbanner');
-  if (STATIC || !sel || !ban) return;
-  const opts = [el('option', { value: '' }, 'بدون نسخه (ویکی کلاسیک)')];
-  const list = VERSIONS || [];
-  for (const v of list) {
-    const bits = [v.name === 'raw' ? 'خام (raw)' : (v.label_fa || v.name)];
-    if (v.name === 'raw') bits.push('فقط‌خواندنی'); else if (v.n_decisions) bits.push(`${fa(v.n_decisions)} تصمیم`);
-    const o = el('option', { value: v.name }, bits.join(' · '));
-    o.title = [v.label_fa || v.name, `(${v.name})`, v.built ? fa(String(v.built).slice(0, 10)) : '', v.n_groups != null ? `${fa(v.n_groups)} گروه` : '', `${fa(v.n_decisions || 0)} تصمیم`].filter(Boolean).join(' · ');
-    opts.push(o);
-  }
-  if (VER && !list.some(v => v.name === VER)) opts.push(el('option', { value: VER }, VER));
-  const s = el('select', { id: 'vselect', title: 'نسخه‌ی راویان', onchange: ev => setVersion(ev.target.value) }, ...opts);
-  s.value = VER;
-  const last = lsGet();
-  fill(sel, el('label', { class: 'small muted', for: 'vselect' }, 'نسخه: '), s,
-    !VER && last && list.some(v => v.name === last) ? el('a', { href: '#', class: 'small', onclick: ev => { ev.preventDefault(); setVersion(last); } }, ' ادامه با ' + last) : null);
-  fill(ban, VER ? el('div', { class: 'wrap' }, el('div', { class: 'vbanner' }, el('span', {}, `نسخه‌ی راویان: ${vLabel()} (${VER}) — تصمیم‌ها فقط روی این نسخه اعمال می‌شود`),
-    VER === 'raw' ? el('span', { class: 'chip ghost' }, 'فقط‌خواندنی') : null, ' ',
-    el('a', { href: BASE + '/', onclick: ev => { ev.preventDefault(); setVersion(''); } }, 'بازگشت به حالت کلاسیک ویکی'),
-    VSEL_HELP())) : null);
-  document.querySelectorAll('[data-path]').forEach(a => a.setAttribute('href', BASE + withVer(a.dataset.path)));
-}
 
 /* ---------- routing ---------- */
 function route() {
@@ -179,10 +138,9 @@ function route() {
   return { page: m[0] };
 }
 async function render() {
-  VER = verFromUrl();
   if (!STATIC) ME = await api('/me').catch(() => ME);
   if (!STATIC && VERSIONS === null) VERSIONS = await api('/versions').then(r => r.items).catch(() => []);
-  versionBar();
+  VER = !STATIC && (VERSIONS || []).some(v => v.name === VERSION && v.built) ? VERSION : '';
   const who = document.getElementById('who');
   if (who) fill(who, STATIC ? 'نسخه‌ی ذخیره‌شده' : ME.user ? `${ME.user}${ME.admin ? ' (مدیر)' : ''}` : el('a', { href: '/account/login?next=' + encodeURIComponent(location.pathname) }, 'ورود'));
   const r = route();
@@ -206,7 +164,7 @@ const HOME_HELP = () => help(
     'با شناسه‌ی منبع، مثل noor:2323 یا kg:3795، یا با شماره‌ی شخص در ویکی،',
     'با پالایه‌ها: کدام پایگاه (فقط نور، فقط گراف، هر دو = ادغام‌شده، یا ساخته‌شده در ویکی)، دارای تاریخ وفات یا بی‌تاریخ، و «پیشنهاد ادغام دارد».'),
   P('بی‌جستجو، پرروایت‌ترین راویان نخست می‌آیند (شمار روایت‌ها در منبع‌ها). روی نام هر راوی بزنید تا صفحه‌اش باز شود. جستجو هیچ چیزی را تغییر نمی‌دهد.'),
-  P('در بالای صفحه می‌توانید یک «نسخه‌ی راویان» برگزینید (مثلاً v1m): آن‌گاه پیشنهادهای ادغام و صفحه‌ی راوی وضعیت همان نسخه را نشان می‌دهند و می‌توانید در آن نسخه ادغام یا رد کنید؛ بی انتخاب نسخه، ویکی مثل همیشه کار می‌کند. جزئیات در «توضیحات» بالای صفحه‌ی هر نسخه.'),
+  P('راویان این‌جا طبق نسخه‌ی v1m دیده می‌شوند: رکوردهایی که با اطمینان بالا یک نفرند یک راوی شمرده می‌شوند، با یک سطر در فهرست و یک صفحه با همه‌ی منبع‌هایشان. ویرایش هنوز برای هر رکورد جداست.'),
   P('بخش‌های دیگر: «پیشنهادهای ادغام» (جفت‌هایی که به احتمال زیاد یک نفرند و خودکار پیدا شده‌اند؛ هیچ‌کدام خودکار ادغام نشده است)، «صف بازبینی» (همه‌ی تغییرهای کاربران که هنوز بازبینی نشده‌اند)، «ادغام دستی» و «راوی تازه».'));
 
 async function home() {
@@ -236,7 +194,7 @@ async function home() {
     history.replaceState({}, '', url('/?' + [...p].filter(([k, v]) => v && v !== '0' || (k === 'dated' && v === '0')).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')));
     fill(out, el('p', { class: 'muted' }, 'جستجو…'));
     try {
-      const r = await api('/search?' + p);
+      const r = await api('/search?' + p + '&' + vQ());
       fill(out, el('div', { class: 'muted small' }, `${fa(r.total)} راوی`), personTable(r.items), pager(r.total, offset, 50, o => { offset = o; run(true); }));
     } catch (e) { fill(out, errBox(e)); }
   };
@@ -285,7 +243,7 @@ const PERSON_HELP = () => help(
   P('کارها: «ویرایش» (افزودن یا کنار گذاشتن مقدار، تغییر نام نمایشی)، «جداسازی» (اگر دو نفر به اشتباه یکی شده‌اند)، «ادغام با…» (اگر این راوی با شخص دیگری یکی است)، «تاریخچه» و «ذخیره‌ی صفحه» (یک فایل HTML تنها با همه‌ی داده‌ها، که بی‌اینترنت هم باز می‌شود). هر تغییر فوراً اعمال می‌شود و در «صف بازبینی» می‌ماند تا بازبین تأیید یا رد کند (رد کردن می‌تواند تغییر را برگرداند).'));
 
 async function person(id) {
-  const d = await api('/person/' + id + (VER ? '?version=' + encodeURIComponent(VER) : ''));
+  const d = await api('/person/' + id + '?' + vQ());
   const p = d.person;
   setTitle(p.display_name + (p.ext.length ? ' (' + p.ext.filter(x => !x.startsWith('wiki:')).slice(0, 2).join('، ') + ')' : ''));
   if (!STATIC && p.id !== id) history.replaceState({}, '', url('/p/' + p.id));
@@ -294,6 +252,7 @@ async function person(id) {
     p.requested !== p.id ? el('div', { class: 'warn small' }, `شخص #${fa(p.requested)} در این شخص ادغام شده است.`) : null,
     p.status !== 'active' ? el('div', { class: 'warn' }, 'وضعیت: ' + (PSTAT_FA[p.status] || p.status)) : null,
     el('div', {}, p.ext.map(extChip)),
+    d.also && d.also.length ? el('div', { class: 'small muted' }, 'این راوی در ویکی چند رکورد دارد. رکوردهای دیگر: ', d.also.map((x, i) => [i ? '، ' : '', x.display_name, ` #${fa(x.id)} (`, STATIC ? null : link(`/p/${x.id}/edit`, 'ویرایش'), ')'])) : null,
     p.merged_from.length ? el('div', { class: 'small muted' }, 'ادغام‌شده از: ', p.merged_from.map(x => [link('/p/' + x + '/history', '#' + fa(x)), ' '])) : null,
     STATIC ? el('div', { class: 'small muted' }, `نسخه‌ی ذخیره‌شده در ${fmtTs(STATIC.exported)}؛ نسخه‌ی زنده: `, el('a', { href: BASE + '/p/' + p.id }, BASE + '/p/' + p.id)) :
       el('div', { class: 'toolbar' },
@@ -301,7 +260,7 @@ async function person(id) {
         link(`/p/${p.id}/split`, el('span', { class: 'btn' }, 'جداسازی')),
         link(`/merge?a=${p.id}`, el('span', { class: 'btn' }, 'ادغام با…')),
         link(`/p/${p.id}/history`, el('span', { class: 'btn' }, `تاریخچه (${fa(d.n_revisions)})`)),
-        el('a', { class: 'btn', href: `${API}/person/${p.id}/export.html`, download: `narrator-${p.id}.html` }, 'ذخیره‌ی صفحه (HTML)')));
+        el('a', { class: 'btn', href: `${API}/person/${p.id}/export.html?${vQ()}`, download: `narrator-${p.id}.html` }, 'ذخیره‌ی صفحه (HTML)')));
   const noor = d.cards.filter(c => extKind(c.id) === 'noor'), kg = d.cards.filter(c => extKind(c.id) === 'kg');
   const entries = noor.flatMap(c => (c.entries || []).map(e => ({ ...e, via: c.id })));
   const ch = d.chains, path = {};
@@ -360,7 +319,7 @@ function hadithsV02(p, ch, path) {
       fill(box, el('div', { class: 'small muted' }, `${fa(r.total)} حدیث، از کهن‌ترین کتاب`), r.items.map(h => el('div', { class: 'hrow' },
         el('div', { class: 'small' }, el('a', { href: h.url }, h.book), h.cite ? el('span', { class: 'muted' }, ' · ' + fa(h.cite)) : null),
         el('div', { class: 'chain' }, h.chain.map(x => [x.term ? el('span', { class: 'tm' }, x.term) : null,
-          x.person_id && !x.me ? el('a', { class: 'nm' + (x.sugg ? ' sg' : ''), href: BASE + withVer('/p/' + x.person_id), title: x.label + (x.sugg ? ' (احتمالی)' : ''), onclick: ev => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return; ev.preventDefault(); go('/p/' + x.person_id); } }, x.title)
+          x.person_id && !x.me ? el('a', { class: 'nm' + (x.sugg ? ' sg' : ''), href: BASE + '/p/' + x.person_id, title: x.label + (x.sugg ? ' (احتمالی)' : ''), onclick: ev => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return; ev.preventDefault(); go('/p/' + x.person_id); } }, x.title)
             : el('span', { class: 'nm' + (x.me ? ' me' : '') + (x.sugg ? ' sg' : ''), title: x.sugg ? 'احتمالی' : '' }, x.title || '؟')])),
         h.matn ? el('div', { class: 'ar small' }, h.matn) : null)), pager(r.total, offset, 30, show));
     } catch (e) { if (me === run) fill(box, errBox(e)); }
@@ -434,7 +393,7 @@ function hadithCard(p, counts, folded) {
       'دقت سنجیده (کنار گذاشتن کتاب‌به‌کتاب): ۹۹٫۷٪ با هر دو همسایه، ۹۹٫۲٪ با یک همسایه.') : null);
     fill(box, el('p', { class: 'muted' }, 'خواندن…'));
     try {
-      const r = await api(`/person/${p.id}/hadiths?src=${s}&offset=${offset}&limit=30`);
+      const r = await api(`/person/${p.id}/hadiths?src=${s}&offset=${offset}&limit=30&${vQ()}`);
       fill(box, r.error ? errBox(r.error) : null, r.items.map(h => el('div', { class: 'hrow' },
         el('div', { class: 'small' }, h.src !== 'kg' ? el('a', { href: ORIGIN + h.url, target: '_blank', rel: 'noopener' }, 'حدیث ' + fa(h.hadith_id)) : el('span', {}, 'kg:' + fa(h.hadith_id)),
           ' ', el('span', { class: 'muted' }, [h.book, h.no ? 'ش ' + fa(h.no) : '', h.page ? 'ص ' + fa(h.page) : '', h.sanad_idx ? 'سند ' + fa(h.sanad_idx + 1) : '', h.self].filter(Boolean).join(' · ')),
@@ -458,8 +417,7 @@ function hadithCard(p, counts, folded) {
 const VGROUP_HELP = () => help(
   P('هر شناسه‌ی نور یا گراف دانش این راوی در نسخه‌ی انتخاب‌شده به یک گروه می‌رسد؛ اعضای گروه همان شناسه‌هایی‌اند که این نسخه یکی شمرده است، با قاعده‌ای که آن‌ها را به هم وصل کرده (آغازین = خودِ شناسه) و امتیازش.'),
   UL('تصمیم‌های دستی زیر فقط برای همین نسخه‌اند. «بازگرداندن تصمیم» آن را برمی‌دارد و نسخه دوباره ساخته می‌شود؛ پروژه‌های ICM آن نسخه از مرحله‌ی ۴ دوباره حساب می‌کنند.',
-    '«ردکردن» جفت را از پیشنهادهای ادغامِ آن نسخه برمی‌دارد، ولی چیزی را که خودِ ویکی یکی کرده جدا نمی‌کند؛ اگر دو شناسه از راه دیگری هم به هم وصل باشند (زنجیره)، رد دومی لازم است.',
-    'در نسخه‌ی raw ادغامی نیست و همه‌چیز فقط‌خواندنی است.'));
+    '«ردکردن» جفت را از پیشنهادهای ادغامِ آن نسخه برمی‌دارد، ولی چیزی را که خودِ ویکی یکی کرده جدا نمی‌کند؛ اگر دو شناسه از راه دیگری هم به هم وصل باشند (زنجیره)، رد دومی لازم است.',));
 function versionGroupCard(d) {
   const groups = d.version_group || [];
   const title = `گروه در نسخه‌ی ${VER}`;
@@ -474,7 +432,7 @@ function versionGroupCard(d) {
       el('h3', {}, 'تصمیم‌های دستی'),
       decs.length ? decs.map(dec => vDecisionRow(dec)) : el('p', { class: 'muted small' }, 'تصمیم دستی‌ای برای این گروه نیست.'));
   }) : el('p', { class: 'muted' }, 'این راوی شناسه‌ای از نور یا گراف دانش ندارد.');
-  return card(title, VGROUP_HELP(), VER === 'raw' ? el('p', { class: 'small muted' }, 'نسخه‌ی raw ادغامی ندارد؛ هر شناسه گروه خودش است.') : null, body);
+  return card(title, VGROUP_HELP(), body);
 }
 function extPersonLink(ext) {
   const span = el('span', { class: 'small muted' }, '…');
@@ -496,7 +454,7 @@ function vDecisionRow(dec, after) {
   }
   return row;
 }
-async function refreshVersions() { VERSIONS = await api('/versions').then(r => r.items).catch(() => VERSIONS || []); versionBar(); }
+async function refreshVersions() { VERSIONS = await api('/versions').then(r => r.items).catch(() => VERSIONS || []); }
 
 /* ---------- suggestions ---------- */
 function pbox(s, side) {
@@ -662,8 +620,7 @@ const VSUG_HELP = () => help(
   P('این‌جا همان پیشنهادهای ادغامِ ویکی را می‌بینید، ولی با وضعیتشان در نسخه‌ی انتخاب‌شده: «ادغام‌شده» (قاعده‌های نسخه این دو شناسه را یکی کرده‌اند)، «ردشده» (زیر آستانه، بازنده‌ی ادغام یک‌به‌یک، یا ردِ دستی) یا «پیشنهادی» (هنوز تصمیمی نیست). شواهد همان‌هایی است که در حالت کلاسیک هم می‌بینید.'),
   UL('«ادغام در این نسخه» دو شناسه را به زور یکی می‌کند (قاعده‌ی «دستی»، امتیاز ۱) و بر قاعده‌های خودکار پیشی دارد. «ردکردن در این نسخه» این جفت را از ادغام برمی‌دارد. «بازگرداندن تصمیم» تصمیم دستی را پاک می‌کند.',
     'هر تصمیم فقط روی همین نسخه اثر دارد، نسخه را دوباره می‌سازد، و پروژه‌های ICM آن نسخه در پیشروی بعدی از مرحله‌ی ۴ دوباره حساب می‌کنند. ادغامِ ویکی تغییر نمی‌کند.',
-    'ردکردن فقط همان جفت را مسدود می‌کند: چیزی را که خودِ ویکی یکی کرده (ادغام ویکی، پیوند قطعی درایه) جدا نمی‌کند و هشدار می‌دهد؛ اگر دو شناسه از راه دیگری هم (گروه‌های زنجیره‌ای) به هم وصل باشند، ردِ جفت دوم هم لازم است.',
-    'در نسخه‌ی raw هیچ ادغامی نیست و دکمه‌ای نیست.'));
+    'ردکردن فقط همان جفت را مسدود می‌کند: چیزی را که خودِ ویکی یکی کرده (ادغام ویکی، پیوند قطعی درایه) جدا نمی‌کند و هشدار می‌دهد؛ اگر دو شناسه از راه دیگری هم (گروه‌های زنجیره‌ای) به هم وصل باشند، ردِ جفت دوم هم لازم است.',));
 function groupChips(members) {
   return el('div', { class: 'erow' }, (members || []).map(m => el('span', {}, extChip(m.id), el('span', { class: 'small muted' }, ' ' + ruleFa(m.rule) + (m.score != null && m.rule !== 'seed' ? ' ' + fa(Math.round(m.score * 100) / 100) : '')), ' ')));
 }
@@ -680,7 +637,7 @@ function vsugBox(s, onChange) {
       if (st !== 'merged') acts.append(el('button', { class: 'primary', onclick: () => ask('accept') }, 'ادغام در این نسخه'));
       if (st !== 'rejected') acts.append(el('button', { class: 'danger', onclick: () => ask('reject') }, 'ردکردن در این نسخه'));
       if (s.decision) { const c = el('button', {}, 'بازگرداندن تصمیم'); c.onclick = busy(c, () => send('clear', '')); acts.append(c); }
-    } else if (VER === 'raw') acts.append(el('span', { class: 'small muted' }, 'نسخه‌ی raw ادغامی ندارد و فقط‌خواندنی است.'));
+    }
     else if (!(s.a_ext && s.b_ext)) acts.append(el('span', { class: 'small muted' }, 'شناسه‌ی منبع یکی از دو طرف پیدا نشد؛ تصمیم ممکن نیست.'));
     if (s.a_ext && s.b_ext) acts.append(link(`/merge?a=${s.a_now}&b=${s.b_now}`, el('span', { class: 'btn' }, 'مقایسه‌ی کامل')));
     fill(box, el('div', { class: 'sug' },
@@ -745,7 +702,6 @@ async function vSuggestionsPage() {
   };
   kind.onchange = status.onchange = () => { offset = 0; run(); };
   fill($app, el('h1', {}, `پیشنهادهای ادغام در نسخه‌ی ${VER}`), VSUG_HELP(),
-    VER === 'raw' ? el('div', { class: 'card muted' }, 'نسخه‌ی raw هیچ ادغامی ندارد؛ این‌جا فقط می‌توانید پیشنهادها را ببینید و تصمیمی ثبت نمی‌شود.') : null,
     card(null, el('div', { class: 'toolbar' }, kind, status)), out);
   await run();
 }
@@ -914,7 +870,7 @@ async function mergePage() {
   };
   const _update = update;
   update = async () => { await _update(); await vUpdate(); };
-  fill($app, el('h1', {}, 'ادغام دو راوی'), VER ? el('div', { class: 'err' }, `نسخه‌ی ${VER} انتخاب شده است؛ ادغامِ این صفحه در خودِ ویکی انجام می‌شود و مخصوص نسخه نیست. برای ادغام فقط در نسخه، از بخش «ادغام فقط در نسخه» زیر استفاده کنید.`) : null, help(
+  fill($app, el('h1', {}, 'ادغام دو راوی'), VER ? el('div', { class: 'err' }, `ادغامِ این صفحه در خودِ ویکی انجام می‌شود. برای ادغام فقط در نسخه‌ی ${VER}، از بخش «ادغام فقط در نسخه» زیر استفاده کنید.`) : null, help(
     P('دو شخص را که در واقع یک راوی‌اند یکی کنید: مثلاً راوی نور و همان راوی در گراف دانش، یا دو مدخل تکراری در یک پایگاه.'),
     UL('هر دو را با جستجو پیدا کنید (نام، noor:…، kg:… یا شماره‌ی شخص).', 'پیش‌نمایش همه‌ی ویژگی‌های دو طرف را کنار هم نشان می‌دهد؛ «ناسازگار» یعنی هر دو مقدار دارند و هیچ مقدار مشترکی ندارند (مثلاً سال وفات متفاوت). هشدارها: فاصله‌ی وفات بیش از ۳۰ سال، یا هر دو شناسه‌ای در یک پایگاه دارند.',
       'برگزینید کدام شخص بماند: شماره و نام نمایشی او می‌ماند؛ شناسه‌ها و مقدارهای دیگری به او منتقل می‌شوند و دیگری «ادغام‌شده» علامت می‌خورد.'),

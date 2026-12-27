@@ -2845,17 +2845,19 @@ function candRow(x, S, sel, can, upd, refs, openRef, acts) {
 function narratorsBox(c, VERS) {
   if (!VERS.length) return el('span');
   const cur = (P && P.narrator_version) || (STATIC && STATIC.narrator_version && STATIC.narrator_version.name) || 'raw';
+  /* only the merged version is offered for now; a project that was set to another one still shows it */
+  if (VERS.some(v => v.name === 'v1m')) VERS = VERS.filter(v => v.name === 'v1m' || v.name === cur);
   const sel = el('select', { 'aria-label': 'پایگاه راویان' }, VERS.map(v => el('option', { value: v.name, selected: v.name === cur }, `${verLabel(v)}${v.built ? ' — ' + v.built.slice(0, 10) : ''}${v.name !== 'raw' ? ' — ' + fa(v.n_groups) + ' شخص ادغام‌شده' : ''}`)));
   const desc = el('p', { class: 'small' }), line = el('p', { class: 'small muted' });
   const show = () => { const v = VERS.find(x => x.name === sel.value) || VERS[0]; desc.textContent = v.description_fa || ''; line.textContent = verLine(v); };
   sel.addEventListener('change', show); show();
   return card(['پایگاه راویان', help('step2.narrators')],
     el('p', { class: 'muted small' }, 'راوی‌ای که هم در نور و هم در گراف دانش (و درایة النور) آمده دو شناسه دارد. پایگاهِ برگزیده می‌گوید کدام شناسه‌ها یک شخص‌اند؛ در پایگاه «خام» هیچ‌چیز ادغام نمی‌شود و همه‌ی پیوندها فقط پیشنهادند.'),
-    el('div', { class: 'toolbar' }, sel, c.can ? el('button', { onclick: async () => {
+    el('div', { class: 'toolbar' }, VERS.length > 1 ? sel : el('b', {}, verLabel(VERS[0])), c.can && VERS.length > 1 ? el('button', { onclick: async () => {
       if (sel.value === cur) return;
       await post(`/project/${c.pid}/decide/narrators`, { payload: { version: sel.value } }); reload(c.pid);
     } }, 'اعمال') : null), desc, line,
-    el('p', { class: 'small muted' }, 'با تغییر پایگاه، راویان و شجره و تحلیل (مرحله‌های ۷ تا ۹) با پایگاه تازه از نو ساخته می‌شوند، اما فقط وقتی خودتان «اجرا» را بزنید؛ تا آن زمان علامت «قدیمی» دارند. برای نگه داشتن نتیجه‌ی پایگاه پیشین، پیش از تغییر از «نسخه‌ها» یک رونوشت بسازید. تصمیم‌های شما درباره‌ی راویان می‌مانند.'));
+    VERS.length < 2 ? null : el('p', { class: 'small muted' }, 'با تغییر پایگاه، راویان و شجره و تحلیل (مرحله‌های ۷ تا ۹) با پایگاه تازه از نو ساخته می‌شوند، اما فقط وقتی خودتان «اجرا» را بزنید؛ تا آن زمان علامت «قدیمی» دارند. برای نگه داشتن نتیجه‌ی پایگاه پیشین، پیش از تغییر از «نسخه‌ها» یک رونوشت بسازید. تصمیم‌های شما درباره‌ی راویان می‌مانند.'));
 }
 async function narratorCard(id) {
   const vname = NV || (P && P.narrator_version) || null;

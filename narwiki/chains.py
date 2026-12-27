@@ -48,6 +48,18 @@ def shown(c, pid: int) -> Optional[int]:
     return r[0] if r else None
 
 
+def members(wiki_id: int) -> List[int]:
+    """The wiki persons shown as one with this one, the person they are shown as first; [wiki_id] when there is no such group."""
+    c = _open(config.chains_db())
+    if c is None:
+        return [wiki_id]
+    try:
+        pid = shown(c, wiki_id)
+        return [pid] + [r[0] for r in c.execute("select wiki_id from person_alias where id=? and wiki_id<>? order by 1", (pid, pid))] if pid else [wiki_id]
+    finally:
+        c.close()
+
+
 def _neigh(c, pid: int, role: str, limit: int) -> List[dict]:
     me, other = ("student", "teacher") if role == "teachers" else ("teacher", "student")
     return [dict(person_id=r["id"], name=r["label"] or r["name"], death=r["death"], n=r["n"]) for r in c.execute(
