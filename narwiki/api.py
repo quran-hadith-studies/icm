@@ -32,7 +32,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import config, names as names_mod, store, version
+from . import chains, config, names as names_mod, store, version
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 ASSETS = ("narwiki.js", "narwiki.css", "narwiki.html")
@@ -301,7 +301,7 @@ def person_full(c, pid: int) -> dict:
                 teachers=sorted(neigh["teachers"].values(), key=lambda d: -d["n"]),
                 students=sorted(neigh["students"].values(), key=lambda d: -d["n"]),
                 suggestions=store.suggestions(c, status="", person=p["id"], limit=100, order="score")["items"],
-                projects=icm_projects(p["ext"]), counts=hadith_counts(p["ext"]),
+                chains=chains.overview(p["id"]), projects=icm_projects(p["ext"]), counts=hadith_counts(p["ext"]),
                 n_revisions=c.execute("select count(*) from revision where person_id=? or related_person=?", (p["id"], p["id"])).fetchone()[0])
 
 
@@ -522,9 +522,22 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
                 hadithai=hai_stats())
 
     @r.get("/api/search")
-    def search(q: str = "", kind: str = "", dated: str = "", sugg: str = "", limit: int = 50, offset: int = 0):
+    def search(q: str = "", kind: str = "", dated: str = "", sugg: str = "", limit: int = 50, offset: int = 0, tradition: str = "",
+               grade: str = "", tabaqa: str = "", death_from: Optional[int] = None, death_to: Optional[int] = None, sort: str = ""):
         with _db() as c:
-            return store.search(c, q[:200], kind, dated, sugg, max(1, min(limit, 200)), max(0, offset))
+            has = chains.attach(c)
+            flt = chains.list_filter(tradition, grade, tabaqa[:80], death_from, death_to) if has else None
+            out = store.search(c, q[:200], kind, dated, sugg, max(1, min(limit, 200)), max(0, offset), flt, chains.SORTS.get(sort, "") if has else "")
+            if has:
+                for x in out["items"]:
+                    x["chains"] = chains.brief(c, x["id"])
+            return out
+
+    @r.get("/api/filters")
+    def filters():
+        """What the narrator list can be filtered by; empty lists without the chains database."""
+        gen = chains.generations()
+        return dict(tabaqa=gen, grades=[dict(value=k, label=v[0]) for k, v in chains.GRADES.items()] if gen else [])
 
     @r.get("/api/person/{pid}")
     def person(pid: int, version: str = ""):
@@ -546,13 +559,16 @@ def make_router(get_user: Callable[[Request], Optional[dict]], prefix: str = "/n
             return out
 
     @r.get("/api/person/{pid}/hadiths")
-    def person_hadiths(pid: int, src: str = "noor", offset: int = 0, limit: int = 30):
-        if src not in ("noor", "kg", "hadithai"):
-            raise HTTPException(400, "src must be noor, kg or hadithai")
+    def person_hadiths(pid: int, src: str = "noor", offset: int = 0, limit: int = 30, sure: str = "", book: str = "",
+                       teacher: Optional[int] = None, student: Optional[int] = None):
+        if src not in ("noor", "kg", "hadithai", "v02"):
+            raise HTTPException(400, "src must be v02, noor, kg or hadithai")
         with _db() as c:
             p = store.get_person(c, pid)
             if p is None:
                 raise HTTPException(404, "no such person")
+        if src == "v02":
+            return chains.hadiths(p["id"], max(0, offset), max(1, min(limit, 100)), sure, book[:80], teacher, student)
         return hadiths(p["ext"], src, max(0, offset), max(1, min(limit, 100)))
 
     @r.get("/api/person/{pid}/history")

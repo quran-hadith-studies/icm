@@ -60,3 +60,9 @@
 .gsvg .e.mpx{stroke:var(--warn);stroke-width:2.5px;stroke-dasharray:6 4;fill:none}
 .gsvg.pathon .e:not(.mp):not(.mpx){stroke-opacity:.12}
 .glegend i.mp{border-top:3px solid var(--warn)}.glegend .pathl{color:var(--fg);display:inline-flex;gap:6px;align-items:center}
+/* the narration tree of one hadith (/h): its own chains, the words of transmission, the common link */
+.gsvg .e.own{stroke:var(--accent);stroke-opacity:.95}.glegend i.own{border-top:3px solid var(--accent)}
+.gsvg.dim .e.own:not(.hot){stroke-opacity:.3}
+.gsvg .lb .book.own{fill:var(--accent);font-weight:700}
+.gsvg .tm{font-size:9.5px;fill:var(--muted);paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.gsvg circle.madar{r:10px!important;fill:none;stroke:var(--warm,#9a5b2a);stroke-width:2;pointer-events:none}

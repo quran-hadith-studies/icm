@@ -217,11 +217,22 @@ async function home() {
   const dated = el('select', { 'aria-label': 'تاریخ وفات' }, [['', 'با یا بی تاریخ'], ['1', 'دارای تاریخ وفات'], ['0', 'بی تاریخ وفات']].map(([v, t]) => el('option', { value: v }, t)));
   dated.value = qs.get('dated') || '';
   const sugg = el('input', { type: 'checkbox', checked: qs.get('sugg') === '1' });
+  /* filters over the linked chains of the big hadith database (hidden when the site has no chains database) */
+  const F = await api('/filters').catch(() => ({ tabaqa: [], grades: [] }));
+  const pick = (name, label, opts) => { const s = el('select', { 'aria-label': label }, opts.map(([v, t]) => el('option', { value: v }, t))); s.value = qs.get(name) || ''; s.onchange = () => run(); return s; };
+  const year = (name, label) => el('input', { type: 'number', min: 0, max: 1400, value: qs.get(name) || '', placeholder: label, 'aria-label': 'سال وفات، ' + label, class: 'yr', onchange: () => run() });
+  const X = F.tabaqa.length ? {
+    tradition: pick('tradition', 'حدیث‌های', [['', 'در هر دو مذهب'], ['shia', 'بیشتر در کتاب‌های شیعه'], ['sunni', 'بیشتر در کتاب‌های اهل سنت'], ['both', 'در کتاب‌های هر دو']]),
+    grade: pick('grade', 'حکم رجالی', [['', 'هر حکم رجالی'], ...F.grades.map(g => [g.value, g.label])]),
+    tabaqa: pick('tabaqa', 'طبقه', [['', 'هر طبقه'], ...F.tabaqa.map(t => [t.value, `${fa(t.value)} (${fa(t.n)})`])]),
+    death_from: year('death_from', 'وفات از'), death_to: year('death_to', 'تا'),
+    sort: pick('sort', 'ترتیب', [['', 'ترتیب پیش‌فرض'], ['hadith', 'پرحدیث‌ترین'], ['books', 'در بیشترین کتاب'], ['students', 'پرشاگردترین'], ['teachers', 'پراستادترین'], ['death', 'سال وفات']]) } : {};
   const out = el('div');
   let offset = +(qs.get('offset') || 0);
   const run = async (keepOffset) => {
     if (!keepOffset) offset = 0;
     const p = new URLSearchParams({ q: q.value.trim(), kind: kind.value, dated: dated.value, sugg: sugg.checked ? '1' : '', offset, limit: 50 });
+    for (const [k, x] of Object.entries(X)) if (x.value) p.set(k, x.value);
     history.replaceState({}, '', url('/?' + [...p].filter(([k, v]) => v && v !== '0' || (k === 'dated' && v === '0')).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')));
     fill(out, el('p', { class: 'muted' }, 'جستجو…'));
     try {
@@ -232,7 +243,8 @@ async function home() {
   const form = el('form', { class: 'toolbar', onsubmit: ev => { ev.preventDefault(); run(); } }, q, kind, dated, el('label', { class: 'ck' }, sugg, 'پیشنهاد ادغام دارد'), el('button', { class: 'primary', type: 'submit' }, 'جستجو'));
   [kind, dated, sugg].forEach(x => x.onchange = () => run());
   const stats = el('div', { class: 'small muted' });
-  fill($app, el('h1', {}, 'ویکی راویان'), HOME_HELP(), card(null, form, stats, out));
+  const chainForm = F.tabaqa.length ? el('div', { class: 'toolbar', title: 'از سندهای پیوندخورده‌ی پایگاه حدیث؛ با این پالایه‌ها راویانی که در آن سندی ندارند کنار می‌روند' }, Object.values(X)) : null;
+  fill($app, el('h1', {}, 'ویکی راویان'), HOME_HELP(), card(null, form, chainForm, stats, out));
   api('/stats').then(s => fill(stats, `${fa(s.persons.active || 0)} راوی فعال — در نور ${fa(s.ext.noor || 0)}، در گراف دانش ${fa(s.ext.kg || 0)}، ساخته‌شده در ویکی ${fa(s.ext.wiki || 0)}؛ `,
     `${fa(Object.entries(s.suggestions).filter(([k]) => k.endsWith('|proposed')).reduce((t, [, n]) => t + n, 0))} پیشنهاد ادغام باز؛ ${fa(s.unreviewed)} تغییر بازبینی‌نشده.`)).catch(() => {});
   await run(true);
@@ -240,7 +252,7 @@ async function home() {
 function personTable(items, onPick) {
   if (!items.length) return el('p', { class: 'muted' }, 'چیزی پیدا نشد.');
   return el('div', { class: 'tscroll' }, el('table', { class: 'list' },
-    el('thead', {}, el('tr', {}, ['#', 'نام', 'شناسه‌ها', 'وفات', 'مذهب / حکم', 'روایت', ''].map(t => el('th', {}, t)))),
+    el('thead', {}, el('tr', {}, ['#', 'نام', 'شناسه‌ها', 'وفات', 'مذهب / حکم', 'طبقه', 'حدیث', ''].map(t => el('th', {}, t)))),
     el('tbody', {}, items.map(p => el('tr', {},
       el('td', { class: 'small muted' }, fa(p.id)),
       el('td', {}, onPick ? el('a', { href: '#', onclick: ev => { ev.preventDefault(); onPick(p); } }, p.display_name) : link('/p/' + p.id, p.display_name),
@@ -248,7 +260,8 @@ function personTable(items, onPick) {
       el('td', {}, p.ext.filter(x => !x.startsWith('wiki:')).map(extChip), p.ext.some(x => x.startsWith('wiki:')) && !p.ext.some(x => !x.startsWith('wiki:')) ? el('span', { class: 'chip wiki' }, 'ویکی') : null),
       el('td', { class: 'small' }, deathText(p)),
       el('td', { class: 'small' }, [p.mazhab, p.grade].filter(Boolean).join(' · ')),
-      el('td', { class: 'small' }, p.n_narr ? fa(p.n_narr) : ''),
+      el('td', { class: 'small' }, p.chains && p.chains.tabaqa ? fa(p.chains.tabaqa) : ''),
+      el('td', { class: 'small', title: p.chains ? 'حدیث‌های پیوندخورده در پایگاه حدیث' : 'شمار روایت در منبع' }, p.chains ? [fa(p.chains.n_hadith), el('div', { class: 'muted' }, `در ${fa(p.chains.n_books)} کتاب`)] : p.n_narr ? fa(p.n_narr) : ''),
       el('td', {}, p.n_suggestions ? el('span', { class: 'chip proposed', title: 'پیشنهاد ادغام باز' }, fa(p.n_suggestions)) : null))))));
 }
 function pager(total, offset, size, onGo) {
@@ -291,7 +304,9 @@ async function person(id) {
         el('a', { class: 'btn', href: `${API}/person/${p.id}/export.html`, download: `narrator-${p.id}.html` }, 'ذخیره‌ی صفحه (HTML)')));
   const noor = d.cards.filter(c => extKind(c.id) === 'noor'), kg = d.cards.filter(c => extKind(c.id) === 'kg');
   const entries = noor.flatMap(c => (c.entries || []).map(e => ({ ...e, via: c.id })));
-  fill($app, head, PERSON_HELP(), VER ? versionGroupCard(d) : null,
+  const ch = d.chains, path = {};
+  const near = (role, t, old) => card(t, ch && ch[role].length ? chainNeigh(ch[role], ch['n_' + role], role, path) : neighList(old));
+  fill($app, head, ch ? countCards(ch) : null, PERSON_HELP(), VER ? versionGroupCard(d) : null,
     card('ویژگی‌ها', fieldsTable(p.fields), p.retired.length ? el('details', { class: 'small' }, el('summary', { class: 'muted' }, `${fa(p.retired.length)} مقدار کنارگذاشته`), fieldsTable(p.retired)) : null),
     el('div', { class: 'cols' },
       el('div', { class: 'card srccol' }, el('h2', {}, el('span', { class: 'chip noor' }, 'نور'), ' راویان نور (جامع الاحادیث)'), noor.length ? noor.map(noorCard) : el('p', { class: 'muted' }, 'شناسه‌ای در نور ندارد.')),
@@ -300,12 +315,59 @@ async function person(id) {
       el('div', {}, el('b', {}, e.book), ' ', e.heading ? el('span', { class: 'ar' }, e.heading) : null, ' ', el('span', { class: 'small muted' }, [e.vol ? 'ج ' + fa(e.vol) : '', e.page ? 'ص ' + fa(e.page) : ''].filter(Boolean).join('، ')),
         ' ', el('span', { class: 'chip ' + e.confidence }, 'پیوند ' + (CONF_FA[e.confidence] || e.confidence)), ' ', el('span', { class: 'small muted' }, e.via)),
       el('div', { class: 'ar body small' }, e.body)))) : null,
-    el('div', { class: 'cols' }, card('استادان (از چه کسانی روایت کرده)', neighList(d.teachers)), card('شاگردان (چه کسانی از او روایت کرده‌اند)', neighList(d.students))),
+    el('div', { class: 'cols' }, near('teachers', 'استادان (از چه کسانی روایت کرده)', d.teachers), near('students', 'شاگردان (چه کسانی از او روایت کرده‌اند)', d.students)),
+    ch ? hadithsV02(p, ch, path) : null,
     card('پیشنهادهای ادغام', d.suggestions.length ? d.suggestions.map(s => sugBox(s, () => render(), p.id)) : el('p', { class: 'muted' }, 'پیشنهادی نیست.')),
     card('پروژه‌های ICM', d.projects.length ? el('ul', {}, d.projects.map(x => el('li', {}, el('a', { href: ORIGIN + '/icm/p/' + x.pid }, x.title || x.pid), ' ', x.status ? el('span', { class: 'chip ghost' }, x.status) : null, ' ', el('span', { class: 'small muted' }, x.via))))
       : el('p', { class: 'muted small' }, 'این راوی در هیچ پروژه‌ی تحلیل منبع (ICM) نیامده است (یا فهرست پروژه‌ها هنوز ساخته نشده).')),
     namesCard(p),
-    hadithCard(p, d.counts));
+    hadithCard(p, d.counts, !!ch));
+  if (/^#(hadiths|teachers|books)$/.test(location.hash)) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+}
+/* ---------- the linked chains of the big hadith database (d.chains) ---------- */
+const jump = id => ev => { ev.preventDefault(); const t = document.getElementById(id); if (t) t.scrollIntoView(); };
+function countCards(ch) {
+  const one = (id, n, t, sub) => el('a', { class: 'cnt', href: '#' + id, onclick: jump(id) }, el('b', {}, fa(n)), el('span', {}, t), sub ? el('small', { class: 'muted' }, sub) : null);
+  return el('div', { class: 'counts' }, one('hadiths', ch.n_hadith, 'حدیث', [ch.n_shia ? 'شیعه ' + fa(ch.n_shia) : '', ch.n_sunni ? 'اهل سنت ' + fa(ch.n_sunni) : ''].filter(Boolean).join(' · ')),
+    one('hadiths', ch.n_books, 'کتاب'), one('teachers', ch.n_teachers, 'استاد'), one('teachers', ch.n_students, 'شاگرد'));
+}
+function chainNeigh(xs, total, role, path) {
+  const box = el('div', { id: role }); let n = 15;
+  const draw = () => fill(box, el('ul', { class: 'neigh' }, xs.slice(0, n).map(x => el('li', {}, link('/p/' + x.person_id, x.name), x.death ? el('span', { class: 'small muted' }, ` (د. ${fa(x.death)})`) : null, ' ',
+    STATIC ? el('span', { class: 'small muted' }, `${fa(x.n)} بار`) : el('button', { type: 'button', class: 'small', title: 'حدیث‌هایی که از این راه رسیده‌اند', onclick: () => path.set && path.set(role, x.person_id) }, `${fa(x.n)} بار`)))),
+    n < xs.length ? el('button', { type: 'button', class: 'small', onclick: () => { n += 60; draw(); } }, `بیشتر (${fa(total)} نفر)`) : total > xs.length ? el('p', { class: 'small muted' }, `${fa(xs.length)} نفر نخست از ${fa(total)}`) : null);
+  draw();
+  return box;
+}
+function hadithsV02(p, ch, path) {
+  if (STATIC) return card('حدیث‌ها', el('div', { id: 'hadiths' }, el('p', { class: 'muted' }, 'فهرست حدیث‌ها در نسخه‌ی ذخیره‌شده نیست: '), el('a', { href: BASE + '/p/' + p.id + '#hadiths' }, 'دیدن در وب‌گاه')));
+  const sel = (label, first, opts) => el('select', { 'aria-label': label, onchange: () => show(0) }, el('option', { value: '' }, first), opts.map(([v, t]) => el('option', { value: v }, t)));
+  const people = xs => xs.map(x => [x.person_id, `${x.name} (${fa(x.n)})`]);
+  const teacher = sel('استاد', 'از هر استاد', people(ch.teachers)), student = sel('شاگرد', 'به هر شاگرد', people(ch.students));
+  const book = sel('کتاب', `همه‌ی ${fa(ch.n_books)} کتاب`, ch.books.map(b => [b.code, `${b.title} (${fa(b.n)})`]));
+  const sure = sel('اطمینان شناسایی', 'همه‌ی پیوندها', [['1', `پیوند مطمئن (${fa(ch.n_sure)})`], ['0', `فقط احتمالی (${fa(ch.n_suggested)})`]]);
+  const box = el('div'), root = el('div', { id: 'hadiths' });
+  path.set = (role, id) => { const s = role === 'teachers' ? teacher : student; s.value = s.value === String(id) ? '' : String(id); show(0); root.scrollIntoView(); };
+  let run = 0;
+  async function show(offset) {
+    const me = ++run;
+    fill(box, el('p', { class: 'muted' }, 'خواندن…'));
+    const q = new URLSearchParams({ src: 'v02', offset, limit: 30 });
+    for (const [k, x] of Object.entries({ teacher, student, book, sure })) if (x.value) q.set(k, x.value);
+    try {
+      const r = await api(`/person/${p.id}/hadiths?${q}`);
+      if (me !== run) return;
+      fill(box, el('div', { class: 'small muted' }, `${fa(r.total)} حدیث، از کهن‌ترین کتاب`), r.items.map(h => el('div', { class: 'hrow' },
+        el('div', { class: 'small' }, el('a', { href: h.url }, h.book), h.cite ? el('span', { class: 'muted' }, ' · ' + fa(h.cite)) : null),
+        el('div', { class: 'chain' }, h.chain.map(x => [x.term ? el('span', { class: 'tm' }, x.term) : null,
+          x.person_id && !x.me ? el('a', { class: 'nm' + (x.sugg ? ' sg' : ''), href: BASE + withVer('/p/' + x.person_id), title: x.label + (x.sugg ? ' (احتمالی)' : ''), onclick: ev => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return; ev.preventDefault(); go('/p/' + x.person_id); } }, x.title)
+            : el('span', { class: 'nm' + (x.me ? ' me' : '') + (x.sugg ? ' sg' : ''), title: x.sugg ? 'احتمالی' : '' }, x.title || '؟')])),
+        h.matn ? el('div', { class: 'ar small' }, h.matn) : null)), pager(r.total, offset, 30, show));
+    } catch (e) { if (me === run) fill(box, errBox(e)); }
+  }
+  root.append(el('div', { class: 'toolbar' }, el('span', { class: 'small muted' }, 'مسیر:'), teacher, el('span', { class: 'small' }, `← ${p.display_name} ←`), student), el('div', { class: 'toolbar' }, book, sure), box);
+  show(0);
+  return card('حدیث‌ها', root);
 }
 function provCell(f) {
   return el('div', { class: 'prov' }, srcChip(f.source), f.ext_kind ? [' ', el('bdi', { dir: 'ltr' }, `${f.ext_kind}:${f.ext_id}`)] : '',
@@ -355,7 +417,7 @@ function neighList(xs) {
 }
 const SRC_TAB = { noor: 'نور', kg: 'گراف دانش', hadithai: 'پیشنهاد hadith.ai' };
 const HAI_FA = { ctx3: 'همان راوی پیش و پس از آن', ctx_prev: 'همان راوی پیش از آن', ctx_next: 'همان راوی پس از آن' };
-function hadithCard(p, counts) {
+function hadithCard(p, counts, folded) {
   const box = el('div');
   const srcs = ['noor', 'kg'].filter(s => p.ext.some(x => x.startsWith(s + ':')));
   if (srcs.includes('noor') && counts.hadithai) srcs.push('hadithai');
@@ -383,9 +445,12 @@ function hadithCard(p, counts) {
         pager(r.total, offset, 30, o => show(src, o)));
     } catch (e) { fill(box, errBox(e)); }
   };
-  show(src, 0);
-  return card('حدیث‌ها (جایگاه‌های این راوی در سندها)', el('div', { class: 'small muted' }, 'نام برجسته همین راوی است؛ ترتیب سند از گردآورنده به سوی معصوم/پیامبر.',
-    counts.hadithai_confirmed ? ` hadith.ai در ${fa(counts.hadithai_confirmed)} جا از همین سندهای نور همین نام را برچسب زده است (هم‌خوان با نور).` : ''), tabs, note, box);
+  const inner = [el('div', { class: 'small muted' }, 'نام برجسته همین راوی است؛ ترتیب سند از گردآورنده به سوی معصوم/پیامبر.',
+    counts.hadithai_confirmed ? ` hadith.ai در ${fa(counts.hadithai_confirmed)} جا از همین سندهای نور همین نام را برچسب زده است (هم‌خوان با نور).` : ''), tabs, note, box];
+  if (!folded) { show(src, 0); return card('حدیث‌ها (جایگاه‌های این راوی در سندها)', inner); }
+  /* with the linked list above, the older per-source lists are a folded extra, read when opened */
+  let read = false;
+  return el('details', { class: 'card', ontoggle: () => { if (!read) { read = true; show(src, 0); } } }, el('summary', {}, 'فهرست‌های پیشین، جدا برای هر منبع (نور، گراف دانش)'), inner);
 }
 
 

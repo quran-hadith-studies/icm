@@ -10,6 +10,9 @@
        text of each attestation, drawn after the book names at the end of its chain. Two colourings, chosen in the tools:
        by motif (the same shared words have one colour in every text, whatever the parts; hovering one shows it
        everywhere) or by the parts of the seed (the colours of steps 2 and 3)
+     Three more for the reader's narration tree (/h), all optional: attestations[i].own marks the chains of the hadith being
+       read (accent colour); attestations[i].terms[j] is the word («حدثنا», «عن») with which narrator j + 1 has it from
+       narrator j, written on the link when o.terms is set; o.madar {nid} is the common link (a star and a ring)
      o.diff  Set of nids whose teacher differs from the tree this one is compared with: their incoming edge stands out
 
    Two shapes: a tree of chains from their first narrator (no crossings; a narrator reached by two routes appears
@@ -82,27 +85,29 @@
     function build() {
       const T = { key: '', kids: [] }, by = {}, paths = [], extra = [];
       const mkN = (key, nid) => by[key] ||= { key, nid, kids: [], atts: [], ends: [], skip: 0 };
-      const seqs = ATT.map((a, ai) => { if (!used(ai)) return []; const s = []; let hid = 0; a.sanad.forEach(n => { if (!visible(n)) { hid++; return; } s.push([n, hid]); hid = 0; }); return s; });
+      const seqs = ATT.map((a, ai) => { if (!used(ai)) return []; const s = []; let hid = 0; a.sanad.forEach((n, i) => { if (!visible(n)) { hid++; return; } s.push([n, hid, hid || !a.terms ? null : a.terms[i - 1]]); hid = 0; }); return s; });
       if (shape === 'tree') {
         seqs.forEach((s, ai) => {
           let cur = T; const p = [];                   // every unnamed narrator is his own node: two gaps are not one man
-          s.forEach(([n, hid]) => { const k = cur.key + '>' + n, fresh = !by[k], x = mkN(k, n); if (fresh) { x.parent = cur; cur.kids.push(x); } x.skip = Math.max(x.skip, hid); x.atts.push(ai); p.push(cur = x); });
+          s.forEach(([n, hid, tm]) => { const k = cur.key + '>' + n, fresh = !by[k], x = mkN(k, n); if (fresh) { x.parent = cur; cur.kids.push(x); } if (tm) (x.terms ||= new Set()).add(tm); x.skip = Math.max(x.skip, hid); x.atts.push(ai); p.push(cur = x); });
           if (cur !== T) cur.ends.push(ai);
           paths.push(p);
         });
       } else {
-        const ec = {}, ps = {}, skip = {};
-        seqs.forEach(s => s.forEach(([v, h], i) => { if (!i) return; const u = s[i - 1][0], k = u + '>' + v; ec[k] = (ec[k] || 0) + 1; (ps[v] ||= new Set()).add(u); skip[k] = Math.max(skip[k] || 0, h); }));
+        const ec = {}, ps = {}, skip = {}, tms = {};
+        seqs.forEach(s => s.forEach(([v, h], i) => { if (!i) return; const u = s[i - 1][0], k = u + '>' + v; ec[k] = (ec[k] || 0) + 1; (ps[v] ||= new Set()).add(u); if (s[i][2]) (tms[k] ||= new Set()).add(s[i][2]); skip[k] = Math.max(skip[k] || 0, h); }));
         const prim = {};
         Object.entries(ps).forEach(([v, us]) => { prim[v] = [...us].sort((a, b) => ec[b + '>' + v] - ec[a + '>' + v] || (year(a) ?? 1e4) - (year(b) ?? 1e4))[0]; });
         Object.keys(prim).forEach(v => { const seen = new Set([v]); for (let u = prim[v]; u != null; u = prim[u]) { if (u === v) { delete prim[v]; break; } if (seen.has(u)) break; seen.add(u); } });
         seqs.forEach(s => s.forEach(([n]) => mkN(n, n)));
-        Object.values(by).forEach(x => { const u = prim[x.nid]; x.parent = u != null ? by[u] : T; x.parent.kids.push(x); if (u != null) x.skip = skip[u + '>' + x.nid]; });
+        Object.values(by).forEach(x => { const u = prim[x.nid]; x.parent = u != null ? by[u] : T; x.parent.kids.push(x); if (u != null) { x.skip = skip[u + '>' + x.nid]; x.terms = tms[u + '>' + x.nid]; } });
         seqs.forEach((s, ai) => { s.forEach(([n]) => by[n].atts.push(ai)); if (s.length) by[s[s.length - 1][0]].ends.push(ai); paths.push(s.map(([n]) => by[n])); });
         Object.keys(ec).forEach(k => { const [u, v] = k.split('>'); if (prim[v] !== u) extra.push([by[u], by[v], skip[k]]); });
       }
       return { T, by, paths, extra };
     }
+    /* is the link above x in the chain of the hadith being read? In the graph shape only if that chain has this teacher */
+    const ownEdge = x => ai => { const s = ATT[ai]; if (!s.own) return false; if (shape === 'tree') return true; const i = s.sanad.indexOf(x.nid); return i > 0 && s.sanad[i - 1] === x.parent.nid; };
     function place(B) {
       const col = collapsed[shape], shown = [];
       let rows = 0;
@@ -196,19 +201,22 @@
         g.append(sv('text', { x: ux, y: uy - 14 - 10 * Math.sqrt(post), class: 'lb', 'text-anchor': 'middle', direction: 'rtl', 'data-origin': 1 }, (V.mapSource === UNK ? '★ ' : '') + 'مبدأ بی‌نام'));
         svg.append(g);
       }
+      const termOf = [];                               // drawn after every link, so none runs through a word
       shown.forEach(x => {
         if (x.parent === B.T) return;
         const d = link(X(x.parent), Y(x.parent), X(x), Y(x)), vd = verdict(x.parent.nid, x.nid);
         const onPath = pairs.has(vd.k); if (onPath) drawnPairs.add(vd.k);
-        const p = sv('path', { d, class: 'e' + (x.skip ? ' skip' : '') + (vd.map ? ' map' : '') + (vd.low ? ' low' : '') + (selEdge === vd.k ? ' sel' : '') + (onPath ? ' mp' : '') + (o.diff && o.diff.has(x.nid) ? ' diff' : ''), 'stroke-width': 1 + Math.log2(x.atts.length) });
+        const p = sv('path', { d, class: 'e' + (x.skip ? ' skip' : '') + (vd.map ? ' map' : '') + (vd.low ? ' low' : '') + (selEdge === vd.k ? ' sel' : '') + (onPath ? ' mp' : '') + (o.diff && o.diff.has(x.nid) ? ' diff' : '') + (x.atts.some(ownEdge(x)) ? ' own' : ''), 'stroke-width': 1 + Math.log2(x.atts.length) });
         if (vd.q !== undefined) p.setAttribute('stroke-opacity', (0.25 + 0.7 * vd.q).toFixed(2));
         edgeOf.set(x, p); svg.append(p);
+        if (o.terms && x.terms) termOf.push([x, sv('text', { x: X(x) + Math.min(46, (X(x.parent) - X(x)) / 2), y: Y(x) + 13, class: 'tm', 'text-anchor': 'middle', direction: 'rtl' }, [...x.terms].slice(0, 2).join(' / '))]);
         if (!x.skip && V && V.edges && V.edges[vd.k]) {
           const h = sv('path', { d, class: 'ehit', 'data-edge': vd.k });
           h.append(sv('title', {}, `${nm(x.parent.nid)} ← ${nm(x.nid)}\nاحتمال پسین ${vd.q === undefined ? '—' : fa(vd.q.toFixed(3))}${vd.map ? ' · در ' + mapName : ''}\nبرای جزئیات یال بزنید.`));
           svg.append(h);
         } else if (x.skip) p.append(sv('title', {}, `${fa(x.skip)} راوی پنهان میان این دو`));
       });
+      termOf.forEach(([, t]) => svg.append(t));
       B.extra.forEach(([u, v, s]) => { if (on.has(u) && on.has(v)) { const vd = verdict(u.nid, v.nid), onP = pairs.has(vd.k); if (onP) drawnPairs.add(vd.k); svg.append(sv('path', { d: link(X(u), Y(u), X(v), Y(v)), class: 'e sec' + (s ? ' skip' : '') + (vd.map ? ' map' : '') + (onP ? ' mp' : '') + (o.diff && o.diff.has(v.nid) ? ' diff' : '') })); } });
       if (pathNodes) {                                 /* steps of the maximum path that no drawn chain has: dashed */
         const at = n => shown.find(x => x.nid === n);
@@ -230,17 +238,18 @@
         g.append(sv('title', {}, `${nm(n)}\n${d ? (undated(n) ? 'حدود ' : 'ف ') + yearTxt(d) : 'بی‌تاریخ'}\n${fa(x.atts.length)} سند` + (src ? `\nنامزد مبدأ: احتمال ${fa((src.posterior || 0).toFixed(3))}` : '') +
           (lens && lens.tip ? '\n' + lens.tip(n) : '') + (x.kids.length ? `\nدایره را بزنید تا زیرشاخه ${closed ? 'باز' : 'بسته'} شود؛ نام را بزنید برای جزئیات.` : '\nبرای جزئیات بزنید.')));
         if (src) g.append(sv('circle', { cx, cy, r: 8 + 10 * Math.sqrt(src.posterior || 0), class: 'srcring' + (V.mapSource === n ? ' mapsrc' : '') }));
+        if (o.madar === n) g.append(sv('circle', { cx, cy, r: 10, class: 'madar' }));
         const c = sv('circle', { cx, cy, r: cat(n) === 'anon' ? 3.5 : 5, class: (undated(n) ? 'und' : '') + (closed ? ' closed' : '') + (selected === n ? ' pick' : '') + (lv === null ? ' nolens' : ''),
           style: `--c:${lv ? lv : color(n)}`, 'data-tw': x.key });
         (dots[n] ||= []).push(c);
-        const name = (V && V.mapSource === n ? '★ ' : '') + shortName(nm(n), leaf ? 5 : 4), cls = 'lb' + (selected === n ? ' sel' : '') + (hit(n) ? ' hit' : '');
+        const name = (o.madar === n || (V && V.mapSource === n) ? '★ ' : '') + shortName(nm(n), leaf ? 5 : 4), cls = 'lb' + (selected === n ? ' sel' : '') + (hit(n) ? ' hit' : '');
         let t;
         if (leaf) {
           t = sv('text', { x: cx - 9, y: cy + 4, class: cls, 'text-anchor': 'start', direction: 'rtl' });
           t.append(sv('tspan', { 'data-id': n }, name + (closed ? `  (+${fa(below)} سند)` : '')));
           x.ends.forEach((ai, j) => {
             t.append(sv('tspan', { class: 'sepr' }, j ? '، ' : '  ·  '));
-            t.append(sv('tspan', { class: 'book' + (selected === 'a' + ai ? ' sel' : ''), 'data-matn': ai }, shortName(ATT[ai].collection || '—', 3)));
+            t.append(sv('tspan', { class: 'book' + (ATT[ai].own ? ' own' : '') + (selected === 'a' + ai ? ' sel' : ''), 'data-matn': ai }, shortName(ATT[ai].collection || '—', 3)));
             const bd = lens && lens.badge ? lens.badge(ai) : null;
             if (bd) t.append(sv('tspan', { class: 'badge', style: `fill:${bd.c}` }, ` [${bd.t}]`));
           });
@@ -304,6 +313,7 @@
         pathNodes ? hh('span', { class: 'pathl' }, hh('i', { class: 'mp' }), (pathLabel || 'طریق بیشینه') + ' (خط‌چین: گامی که در سندها نیست) ', hh('button', { type: 'button', class: 'small', onclick: () => { pathNodes = null; keep(draw); } }, 'برداشتن')) : null,
         V ? it('map', 'یال در ' + mapName) : null, V ? it('low', 'احتمال پسین زیر ۰٫۵') : null, it('skip', 'راوی پنهان میان دو نام'),
         shape === 'graph' ? it('sec', 'استاد دیگر (خط‌چین)') : null, V && V.sources ? hh('span', {}, hh('i', { class: 'ring' }), 'نامزد مبدأ (اندازه = احتمال)، ★ محتمل‌ترین') : null,
+        ATT.some(a => a.own) ? it('own', 'سند همین حدیث') : null, o.madar ? hh('span', {}, '★ حلقه‌ی مشترک (مدار)') : null,
         o.diff ? it('diff', 'استادی که در درخت دیگر فرق دارد') : null,
         txtW && byMotif() ? hh('span', {}, 'رنگ متن: هر رنگ یک موتیف (واژه‌های مشترک متن‌ها)؛ خاکستریِ پررنگ: موتیف‌های کوچک‌تر. نشانگر را رویش ببرید.') : null,
         hh('span', {}, hh('i', { class: 'bk' }), 'نام کتاب (متن)'), hh('span', { class: 'muted' }, 'ضخامت یال = شمار سندها · دایره‌ی توخالی = بی‌تاریخ'),

@@ -8,6 +8,8 @@ Kept free of imports beyond the standard library: ``narwiki.lookup`` (imported b
   NARWIKI_OPEN   "1" (default): every visitor acts as an admin (anonymous ones as "guest"), like ICM today;
                  "0": writes need a login, reviews and reverts need an admin.
   NARWIKI_VERSIONS_DIR  where narrator-database versions live (default: ICM's narrators_versions directory).
+  NARWIKI_CHAINS_DB  the linked chains of the v02 hadith database (``chains.sqlite``, optional; see chains.py);
+                 default: beside $ICM_CONSENSUS_DB, else the ebadollah-data checkout.
   ICM_CACHE_DIR  where ICM keeps its projects; ``narrator_index.json`` there lists the ICM projects that
                  use each narrator id (read by the wiki's «پروژه‌های ICM»).
 """
@@ -82,3 +84,20 @@ def kg_db() -> str:
     """The Hadith Knowledge Graph extract (ICM's config.KG_DB)."""
     from icm import config as icm_config
     return icm_config.KG_DB
+
+
+def _ebadata(*rest: str) -> str:
+    """A file of the ebadollah-data checkout next to this one."""
+    return os.path.join(os.path.dirname(HERE), "ebadollah-data", *rest)
+
+
+def chains_db() -> str:
+    env = os.environ.get("NARWIKI_CHAINS_DB")
+    if env:
+        return env
+    cons = os.environ.get("ICM_CONSENSUS_DB")
+    return os.path.join(os.path.dirname(cons), "chains.sqlite") if cons else _ebadata("quran-web", "hadith", "v02", "chains.sqlite")
+
+
+def v02_db() -> str:
+    return os.environ.get("ICM_V02_DB") or _ebadata("v02", "hadith.sqlite")

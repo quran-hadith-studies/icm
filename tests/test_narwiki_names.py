@@ -18,7 +18,7 @@ pytest.importorskip("httpx")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from icm import config as icm_config, identity, names  # noqa: E402
+from icm import config as icm_config, identity, names, widefit  # noqa: E402
 from icm.build import names as build_names  # noqa: E402
 from narwiki import api, config, store  # noqa: E402
 from narwiki import names as nwn  # noqa: E402
@@ -130,6 +130,7 @@ def test_a_name_no_database_knows_becomes_a_person_approved_for_it(env):
 def test_what_the_wiki_approved_is_sure_in_icm_and_what_it_rejected_is_not_linked(env):
     t, d, p = env
     label, identity._label = identity._label, lambda i: i                   # (the fake narrator database has no names)
+    wide, widefit._index, widefit._index_dots = (widefit._index, widefit._index_dots), ({}, {}), ({}, {})      # (nor any person to match a full name)
     nwn.publish({("معمر", "noor:2107"): dict(decision="approve", user="ali"), ("الزهري", "noor:11"): dict(decision="reject", user="ali")})
     names._WIKI.clear()
     ch = _family_chains()
@@ -138,6 +139,7 @@ def test_what_the_wiki_approved_is_sure_in_icm_and_what_it_rejected_is_not_linke
         identity.auto_links(ch, {"w:2": "shia"}, [dict(wid="w:2", corpus="x")], twins=False)
     finally:
         identity._label = label
+        widefit._index, widefit._index_dots = wide
     e = {x["i"]: x for x in ch[0]["elems"]}
     assert e[1]["exact"] == "noor:2107" and e[1]["by"] == "wiki" and e[1]["cands"][0]["exact"]          # approved: as sure as a database
     assert "auto" not in e[2]                                       # rejected: no automatic link for the name «الزهري» -> noor:11 (what the model reads)
