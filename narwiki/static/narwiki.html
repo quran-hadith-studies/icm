@@ -6,10 +6,26 @@
 <title>ویکی راویان</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%233b5bdb%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-size=%2720%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27serif%27%3E%D8%B1%3C/text%3E%3C/svg%3E">
 <script>try{var t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="/portal/eb-shell.js?v=8"></script>
 <link rel="stylesheet" href="__BASE__/static/base.css?v=__V__">
 <link rel="stylesheet" href="__BASE__/static/narwiki.css?v=__V__">
 </head>
 <body data-base="__BASE__">
+<!-- the sections as ebadollah.ir's bar lists them (portal/web/eb-shell.js); the same in the /h pages (repo quran) -->
+<nav class="eb-nav" aria-label="بخش‌های حدیث" hidden>
+    <a href="/h">جستجوی حدیث</a>
+    <a href="/h/books" data-at="/h/books /h/b">کتاب‌ها</a>
+    <a href="/h/topics">موضوعات</a>
+    <a data-path="/" href="__BASE__/" data-at="__BASE__">راویان</a>
+    <a href="/qh">احادیث تفسیری</a>
+    <details><summary>ویکی راویان</summary>
+        <a data-path="/suggestions" href="__BASE__/suggestions">پیشنهادهای ادغام</a>
+        <a data-path="/queue" href="__BASE__/queue">صف بازبینی</a>
+        <a data-path="/merge" href="__BASE__/merge">ادغام دستی</a>
+        <a data-path="/new" href="__BASE__/new">راوی تازه</a>
+        <a data-path="/names" href="__BASE__/names">نام‌ها در سندها</a>
+    </details>
+</nav>
 <a class="skip" href="#app">رفتن به محتوا</a>
 <header class="top"><div class="wrap">
   <a class="brand" data-path="/" href="__BASE__/">ویکی راویان</a>
