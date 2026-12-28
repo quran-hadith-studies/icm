@@ -560,3 +560,17 @@ def test_main_page_removals_are_chain_removals_and_a_removal_alone_keeps_the_ord
               elems=[el(0, "مالک", role="collector"), el(1, "ابن عباس"), el(2, "نام ناپیدا"), el(3, "یحیی بن سعید")])
     identity.apply_chain_edits([ch], {"v02:9": (toks, words)}, identity.merge_drops(None, ["v02:9#s|2"]))
     assert [e["i"] for e in ch["elems"]] == [0, 1, 3]
+
+
+def test_imam_behind_words_of_speech():
+    """«من مواعظ أبي الحسن الرضا» is the Imam; the words are read only before an Imam's unmistakable name (identify 54)."""
+    from icm import identity
+    f = identity.worded_imam
+    assert f("من مواعظ أبي الحسن الرضا") == "noor:4231"
+    assert f("و من كلام أمير المؤمنين") == "noor:3902"
+    for other in ("جواب التيمي", "مولانا محمد طاهر القمي", "من مواعظ أبي محمد الحسن بن علي", "سيدنا أبي الحسن", "أبي الحسن الرضا", "مولى علي بن أبي طالب"):
+        assert f(other) is None, other
+    e = lambda **k: dict(kind="name", name="من كلام أمير المؤمنين", **k)
+    places = [e(), e(frag="wording"), e(frag="gpt_wording"), e(sugg={"id": "noor:1"})]
+    assert identity._worded_imam([(None, None, places, None)]) == 2
+    assert [bool(p.get("auto")) for p in places] == [True, True, False, False] and "frag" not in places[1]

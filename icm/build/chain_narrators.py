@@ -98,7 +98,7 @@ def OPEN_WHY(e: dict, cands: list, clean: Optional[str] = None) -> str:
 NO_CONTEXT = {"sister", "sister_name", "site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
               "author_name", "author_words", "author_self", "imam_title", "imam_lineage", "prophet", "school_imam", "new_person", "new_person_low",
               "wide_lead", "wide_lead_weak", "wide_lead_dots", "wide_like", "wide_like_weak", "wide_like_name", "clear_lead", "like_written",
-              "cited_name", "cited_source", "term_imam", "gpt_research", "gpt_cited", "gpt_research_unsure"}
+              "cited_name", "cited_source", "term_imam", "worded_imam", "gpt_research", "gpt_cited", "gpt_research_unsure"}
 _EXACT_BY = {"noor_slots": "Noor's own linked isnad (the slot's narrator id)", "hadithai": "hadith.ai's link of the narrator",
              "kg": "the KG's hand tag", "text": "a sure link of the identify stage"}
 

@@ -1135,6 +1135,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     n_auto += _neighbour_links(rows, trad, wk)
     n_auto += _new_persons(rows)                                # a full name no database has anyone like: the person made for it in the wiki
     _sister_names(rows, wk)                                   # an open name another copy of the hadith has settled: a suggestion
+    n_auto += _worded_imam(rows)                                # «من مواعظ أبي الحسن الرضا»: an Imam behind words of speech, where nothing else read the place
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
     for ch, _, places, _ in rows:
         for e in places:
@@ -1770,6 +1771,37 @@ def _manual_names(rows, late: bool = False) -> int:
                 i = i["id"] if not i.get("unsure") and ("books" not in i or book in i["books"]) else None
             if i and not e.get("exact") and not e.get("auto") and e["kind"] == "name" and (not e.get("amb") or i in e["amb"]):
                 e["auto"] = dict(id=i, rule="manual", n=1, tot=1, src="manual", prec=0.97)
+                n += 1
+    return n
+
+
+_WORDED_LEAD = sorted((tuple(norm(x).split()) for x in sanad_parse._DATA["worded_imam_lead"]), key=len, reverse=True)
+_WORDED_NAMES = {names.written_key(norm(n)): i for i, ns in sanad_parse._DATA["worded_imam_names"].items() for n in ns}
+WORDED_PREC = 0.99
+AUTO_SRC_FA["worded_imam"] = "پیش از نامِ امام واژه‌ای از سخن یا احترام آمده است («من مواعظ أبي الحسن الرضا»، «مناجاة أمير المؤمنين»): آن واژه جزء نام نیست و آنچه می‌ماند نام همان امام است (sanad_terms.json، worded_imam)"
+
+
+def worded_imam(name: str) -> Optional[str]:
+    """The Imam a place names after words of speech or respect («من مواعظ أبي الحسن الرضا»), or None."""
+    toks = norm(name).split()
+    if toks and toks[0] == "و":
+        toks = toks[1:]
+    ph = next((p for p in _WORDED_LEAD if len(toks) > len(p) and tuple(toks[:len(p)]) == p), None)
+    return _WORDED_NAMES.get(names.written_key(" ".join(toks[len(ph):]))) if ph else None
+
+
+def _worded_imam(rows) -> int:
+    """A place every other rule left open, or took for a sentence, that is an Imam's name behind such words: ``e["auto"]`` with rule
+    ``worded_imam`` (all 262 sure places of v02 written so are that Imam, 2026-12-28). A researcher's «no narrator» stays."""
+    n = 0
+    for _, _, places, _ in rows:
+        for e in places:
+            if e["kind"] != "name" or any(e.get(x) for x in ("exact", "auto", "sugg")) or e.get("frag") not in (None, False, True, "wording"):
+                continue
+            pid = worded_imam(e["name"])
+            if pid and (not e.get("amb") or pid in e["amb"]):
+                e.pop("frag", None)                                     # («من كلام أمير المؤمنين» was dropped as a sentence, and the Imam with it)
+                e["auto"] = dict(id=pid, rule="worded_imam", n=1, tot=1, src="worded_imam", prec=WORDED_PREC)
                 n += 1
     return n
 
