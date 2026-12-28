@@ -376,6 +376,47 @@ def hadithai_chain(rec: dict) -> Optional[dict]:
                 quoted_work=None, flags=flags)
 
 
+def _with_isnad_in_text(ch: dict, more: List[dict]) -> dict:
+    """The chain with the narrators of the isnad that goes on in the text («… عن شعبة قال» | «حدثنا سفيان عن عمرو …»), after its last place."""
+    own = [names.written_key(e["name"] or "") for e in ch["elems"] if e.get("role") != "collector"]
+    ks = [names.written_key(m["name"]) for m in more]
+    n = next((j for j in range(len(ks), 0, -1) if any(own[x:x + j] == ks[:j] for x in range(len(own)))), 0)   # the isnad column holds these already
+    i = max((e["i"] for e in ch["elems"]), default=-1) + 1
+    if n == len(ks) or i + len(ks) - n > PAR_BASE:
+        return ch
+    for m in more[n:]:
+        ch["elems"].append(_elem(i, m["name"], m["term"], imam_hint=m["imam"], in_text=True))
+        i += 1
+    if more[-1]["imam"]:
+        ch["speaker"] = dict(kind="imam", raw=more[-1]["name"], term=more[-1]["term"], elem=len(ch["elems"]) - 1)
+    ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
+    return ch
+
+
+def _with_opening(ch: dict, rec: dict) -> dict:
+    """The chain with the person the text opens with as its last place («… عن سماعة قال» | «سألت أبا عبد الله عليه السلام»), when the isnad
+    does not hold him. Not for the isnads Noor and the KG linked by hand: they count him already. The place comes last, so no other number changes."""
+    known = lambda n: names.is_written(names.written_key(n))
+    more = sanad_parse.isnad_in_text(rec.get("matn"), known)
+    if more:
+        return _with_isnad_in_text(ch, more)
+    o = sanad_parse.opening(rec.get("matn"), known)
+    if not o:
+        return ch
+    k = names.written_key(o["name"])
+    own = [names.written_key(e["name"] or "") for e in ch["elems"] if e.get("role") != "collector"]
+    if any(k == q or f" {k} " in f" {q} " or (len(q.split()) > 1 and f" {q} " in f" {k} ") for q in own if q):
+        return ch
+    i = max((e["i"] for e in ch["elems"]), default=-1) + 1
+    if i >= PAR_BASE:
+        return ch
+    ch["elems"].append(_elem(i, o["name"], o["term"], imam_hint=o["imam"], opening=True))
+    if o["imam"]:
+        ch["speaker"] = dict(kind="imam", raw=o["name"], term=o["term"], elem=len(ch["elems"]) - 1)
+    ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
+    return ch
+
+
 def chains_for(rec: dict) -> List[dict]:
     """Noor's linked isnads, then the KG's, then hadith.ai's narrator tags, then the rule-based parse of the text.
 
@@ -409,9 +450,9 @@ def chains_for(rec: dict) -> List[dict]:
     if rec["corpus"] == "v02":
         h = hadithai_chain(rec)
         if h:
-            return [h]
+            return [_with_opening(h, rec)]
     t = text_chain(rec)
-    return [t] if t else []
+    return [_with_opening(t, rec) if rec["corpus"] == "v02" else t] if t else []
 
 
 # ---------------------------------------------------------------------------
@@ -1137,6 +1178,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     _sister_names(rows, wk)                                   # an open name another copy of the hadith has settled: a suggestion
     n_auto += _worded_imam(rows)                                # «من مواعظ أبي الحسن الرضا»: an Imam behind words of speech, where nothing else read the place
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
+    n_auto -= _opening_unsure(rows)
     for ch, _, places, _ in rows:
         for e in places:
             _auto_candidate(e)
@@ -1360,6 +1402,11 @@ try:
     GPT_PLACES: Dict[str, dict] = json.load(open(os.path.join(os.path.dirname(__file__), "data", "gpt_research.json"), encoding="utf-8"))["places"]
 except (FileNotFoundError, KeyError, ValueError):
     GPT_PLACES = {}
+try:                         # readings a second witness made usable (data/research_second.json); the first file wins at every place
+    for _a, _p in json.load(open(os.path.join(os.path.dirname(__file__), "data", "research_second.json"), encoding="utf-8"))["places"].items():
+        GPT_PLACES[_a] = {**_p, **GPT_PLACES.get(_a, {})}
+except (FileNotFoundError, KeyError, ValueError):
+    pass
 GPT_PREC = 0.95              # not measured: 34 of 34 read by hand (the riskiest: not our candidate, beside neither settled neighbour)
 GPT_UNSURE_PREC = 0.8
 AUTO_SRC_FA["gpt_research"] = ("این جای سند را یک پژوهشگرِ هوش مصنوعی تک‌به‌تک خوانده است (متنِ حدیث، چاپ‌های دیگرِ کتاب، کتاب‌های رجال، نقل‌های همانند) "
@@ -1802,6 +1849,24 @@ def _worded_imam(rows) -> int:
             if pid and (not e.get("amb") or pid in e["amb"]):
                 e.pop("frag", None)                                     # («من كلام أمير المؤمنين» was dropped as a sentence, and the Imam with it)
                 e["auto"] = dict(id=pid, rule="worded_imam", n=1, tot=1, src="worded_imam", prec=WORDED_PREC)
+                n += 1
+    return n
+
+
+OPENING_PREC = 0.79          # not an Imam: 64 of 81 are the last man of Noor's own isnad; an Imam (98%) keeps the level of the rule that read his name
+SUGG_FA["opening"] = ("نامِ او در سند نیست و از نخستین واژه‌های متن خوانده شده است («سمعت …»، «سألت …»): شخص با قاعده‌های نام شناخته شده، "
+                      "ولی این‌که حلقه‌ی بعدیِ سند باشد احتمالی است")
+
+
+def _opening_unsure(rows) -> int:
+    """The person of ``_with_opening`` who is no Imam: whoever the rules read him as is a suggestion. Returns how many sure links that took back."""
+    n = 0
+    for _, _, places, _ in rows:
+        for e in places:
+            a = e.get("auto")
+            if e.get("opening") and not e.get("imam_hint") and a:
+                e["sugg"] = dict(id=a["id"], rule="opening", src="opening", prec=OPENING_PREC, ev=dict(read=a["rule"]))
+                del e["auto"]
                 n += 1
     return n
 

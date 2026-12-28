@@ -205,7 +205,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                     rule = OPEN_WHY(e, cands, clean)
                     if cands:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
-            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint") if e.get(k)) or None
+            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text") if e.get(k)) or None
             k = names.written_key(clean or "")
             how = _how(e, role, ch.get("source"), tier, rule, k, _beside(ch["elems"], seq) if tier in ("auto", "suggested") else (None, None), c0)
             out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, k,
@@ -213,7 +213,21 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
     return out
 
 
-def run_shard(shard: int, nshard: int, out: str, log=print) -> None:
+def todo(c: sqlite3.Connection, lo: int = 0, hi: int = 1 << 60) -> List[int]:
+    """The hadiths a chain can be read of: an isnad of any length («عن ابن عباس قال»; until identify 54 only those over 20 characters), or a text that
+    opens with whom the narrator asked (``sanad_parse.opening``) or goes on with the isnad (``isnad_in_text``)."""
+    from .. import sanad_parse
+    known = lambda n: True
+    return [r[0] for r in c.execute("select rowid, length(sanad) > 0, substr(matn, 1, 300) from hadith where rowid between ? and ? order by rowid", (lo, hi))
+            if r[1] or sanad_parse.opening(r[2], known) or sanad_parse.isnad_in_text(r[2], known)]
+
+
+def bare(rows) -> set:
+    """The chains with no narrator in them: the book's author alone, or wording only («وروي»). A short isnad gives no chain then."""
+    return {r[1] for r in rows} - {r[1] for r in rows if r[5] == "narrator" and r[12] != "frag"}
+
+
+def run_shard(shard: int, nshard: int, out: str, log=print, only: Optional[str] = None) -> None:
     from .. import corpus, identity
     memoise()
     os.makedirs(out, exist_ok=True)
@@ -221,7 +235,7 @@ def run_shard(shard: int, nshard: int, out: str, log=print) -> None:
     db.executescript(TABLE.replace("create table", "create table if not exists", 1)
                      + "create table if not exists done(lo integer primary key, n_hadith integer, n_rows integer, secs real);")
     c = corpus.conn("v02")
-    rows = [r[0] for r in c.execute("select rowid from hadith where length(sanad) > 20 order by rowid")]
+    rows = [int(x) for x in open(only)] if only else todo(c)
     per = (len(rows) + nshard - 1) // nshard
     rows = rows[shard * per:(shard + 1) * per]
     have = {r[0] for r in db.execute("select lo from done")}
@@ -241,6 +255,9 @@ def run_shard(shard: int, nshard: int, out: str, log=print) -> None:
             log(f"shard {shard} slice {lo} failed {x!r}")
             continue
         ins = rows_of(res, hrow_of, book_of)
+        short = {hrow_of[w] for w, r in got.items() if r and len(r.get("sanad") or "") <= 20}
+        empty = bare(ins)
+        ins = [r for r in ins if r[0] not in short or r[1] not in empty]
         db.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", ins)
         db.execute("insert into done values (?,?,?,?)", (lo, len(recs), len(ins), time.time() - t))
         db.commit()
@@ -385,6 +402,34 @@ def names_key(s: str) -> str:
     return names.written_key(s or "")
 
 
+def merge_part(out: str, dst: Optional[str] = None, log=print) -> dict:
+    """The rows of a run over a few hadiths (``--only``) into the table: new places are added, open places get what was found; a place that had
+    an answer keeps it (the slices of a part are not the slices of the whole, so its rules may lean on other neighbours)."""
+    from .. import STAGE_VERSIONS
+    c = sqlite3.connect(dst or config.V02_DB, timeout=600, isolation_level=None)
+    c.execute("begin")
+    n = dict(added=0, filled=0, kept=0, bare=0)
+    for f in sorted(x for x in os.listdir(out) if x.startswith("shard") and x.endswith(".sqlite")):
+        rows = sqlite3.connect(os.path.join(out, f)).execute("select * from chain_narrator").fetchall()
+        empty = bare(rows)
+        for r in rows:
+            old = c.execute("select tier from chain_narrator where hrow=? and aid=? and i=?", r[:3]).fetchone()
+            if old and (old[0] != "none" or r[12] == "none") or not old and r[1] in empty:
+                n["kept" if old else "bare"] += 1
+                continue
+            if old:
+                c.execute("delete from chain_narrator where hrow=? and aid=? and i=?", r[:3])
+            c.execute("insert into chain_narrator values (" + ",".join("?" * 19) + ")", r)
+            n["filled" if old else "added"] += 1
+    _rule_table(c)
+    tiers = dict(c.execute("select tier, count(*) from chain_narrator group by 1").fetchall())
+    c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in dict(
+        part=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), identify=STAGE_VERSIONS["identify"], tiers=tiers, rows=sum(tiers.values())).items()])
+    c.execute("commit")
+    log(n)
+    return dict(n, tiers=tiers)
+
+
 def run(shards: int = 8, dst: Optional[str] = None, log=print) -> dict:
     out = work_dir()
     os.makedirs(out, exist_ok=True)
@@ -408,5 +453,6 @@ if __name__ == "__main__":
     ap.add_argument("--shard", type=int, required=True)
     ap.add_argument("--of", type=int, default=8)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--only", help="a file of hadith rowids, one a line: these hadiths alone (then merge_part)")
     a = ap.parse_args()
-    run_shard(a.shard, a.of, a.out, log=lambda s: print(s, flush=True))
+    run_shard(a.shard, a.of, a.out, only=a.only, log=lambda s: print(s, flush=True))

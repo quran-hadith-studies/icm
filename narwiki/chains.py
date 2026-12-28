@@ -122,7 +122,7 @@ def hadiths(wiki_id: int, offset: int = 0, limit: int = 30, sure: str = "", book
         items = []
         for r in rows:
             ch = c.execute("select l.i, l.role, l.name, l.term, l.tier, l.person, p.label from place l left join person p on p.id=l.person "
-                           "where l.hid=? and l.a=? and l.tier<>'frag' order by l.i", (r["hid"], r["a"])).fetchall()
+                           "where l.hid=? and l.a=? and l.tier<>'frag' order by l.g, l.i", (r["hid"], r["a"])).fetchall()
             items.append(dict(src="v02", hadith_id=r["hid"], book=r["title"], cite=_cite(r), url=f"/h/i/{r['hid']}", matn=matn.get(r["hid"]),
                               chain=[dict(term=x["term"], title=x["name"] or x["label"], label=x["label"], person_id=x["person"],
                                           me=x["person"] == pid, sugg=bool(x["person"]) and x["tier"] not in SURE) for x in ch if x["role"] != "collector"]))

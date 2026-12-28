@@ -339,3 +339,108 @@ def not_a_name(name: str) -> bool:
     if " ".join(toks) in JUNK_ALONE or all(t in words or t in JUNK_ALONE for t in toks):
         return True
     return not strip_nonname(name, False)["core"]          # (without the wide cut: which places a chain has stays as it was)
+
+
+# ---------------------------------------------------------------------------
+# the person the text opens with («… عن سماعة قال» | «سألت أبا عبد الله عليه السلام عن …»)
+# ---------------------------------------------------------------------------
+_OPEN_LEAD = {norm(x) for x in _DATA["opening_lead"]}
+_OPEN_ANY = {norm(x) for x in _DATA["opening_verbs"]}
+_OPEN_IMAM = {tuple(norm(x).split()) for x in _DATA["opening_imam"]}
+_OPEN_STOP = {norm(x) for x in _DATA["opening_stop"]}
+_OPEN_NOT = {norm(x) for x in _DATA["opening_not"]}
+
+
+_OPEN_TAGS = re.compile(r"<footnote>.*?</footnote>|<[^>]*>", re.S)
+
+
+def _first_words(matn: str, n: int) -> List[str]:
+    return norm(_OPEN_TAGS.sub(" ", (matn or "")[:n + 300])[:n]).split()
+
+
+def opening(matn: str, known=None) -> Optional[dict]:
+    """The person the last narrator asked, heard or told in the first words of the text: {name, term, imam}, or None.
+
+    Many sources end the isnad column at «قال», so the Imam (or the companion) stands only here. «سألت / سمعت / قلت لـ» are read before
+    anyone; «دخلت على / كنت عند / كتبت إلى» only before an Imam (honoured «عليه السلام»), else they tell a story. The Prophet is no place of a
+    chain here either. A name without an honorific ends where ``known`` (is this written name one of the databases'?) says, longest first."""
+    t = _first_words(matn, 300)
+    i = 0
+    while i < min(4, len(t)) and t[i] in _OPEN_LEAD:
+        i += 1
+    if i + 1 >= len(t):
+        return None
+    v, rest, only_imam = t[i], t[i + 1:], False
+    if v not in _OPEN_ANY and v[:1] in ("و", "ف") and len(v) > 3:
+        v = v[1:]
+    if v == "قلت":
+        if rest[0][:1] != "ل" or len(rest[0]) < 4:
+            return None
+        rest = [("ال" + rest[0][2:]) if rest[0][1] == "ل" else rest[0][1:]] + rest[1:]
+        term = "قلت ل"
+    elif v in _OPEN_ANY:
+        term = v
+    elif (v, rest[0]) in _OPEN_IMAM:
+        term, rest, only_imam = f"{v} {rest[0]}", rest[1:], True
+    else:
+        return None
+    name, hon = [], None
+    for k, x in enumerate(rest[:11]):
+        if k and x in HONORIFIC and not (x == "سلام" and rest[k + 1:k + 2] != ["الله"]):
+            hon = "prophet" if x in PROPHET_HON else "imam" if x in IMAM_HON else "blessing"
+            break
+        if k and x in _OPEN_STOP and not (x == "علی" and name[-1] in ("بن", "ابی", "ابا", "ابو", "الحسن", "الحسین", "محمد")):
+            break
+        name.append(x)
+    if not name or name[0] in _OPEN_NOT or hon == "prophet" or _starts_with(name, PROPHET) or is_anon(" ".join(name)) \
+            or " ".join(name) in RELATIVES or (only_imam and hon != "imam"):
+        return None
+    if hon != "imam":
+        if v == "قلت":                                  # («قلت لزرارة»: as often a talk with a fellow narrator)
+            return None
+        while name and not (known and known(" ".join(name)) and not not_a_name(" ".join(name))):
+            name.pop()
+        if not name:
+            return None
+    elif len(name) > 9 or not_a_name(" ".join(name)):
+        return None
+    return dict(name=" ".join(name), term=term, imam=hon == "imam")
+
+
+_MORE_VERBS = {norm(x) for x in _DATA["isnad_in_text_verbs"]}
+_MORE_SKIP = {"قال", "قالت", "قالا", "قالوا", "انه", "انها", "یقول"}
+
+
+def isnad_in_text(matn: str, known) -> List[dict]:
+    """The isnad that goes on in the text («قال حدثنا سفيان عن عمرو عن جابر قال …»): [{name, term, imam}], as far as every step is a
+    transmission word with a name the databases know (``known``). It must begin with a word of hearing, never with «عن» alone («عن» also
+    begins a subject), nor with «وأخبرنا» (another isnad of the book begins there), and stops at the first thing it does not know, at the Prophet, and at an unnamed man."""
+    t = _first_words(matn, 900)
+    i, out = 0, []
+    while len(out) < 12:
+        j = i
+        while j < len(t) and j - i < 3 and t[j] in _MORE_SKIP:
+            j += 1
+        v = t[j] if j < len(t) else ""
+        if v not in _MORE_VERBS and not (out and v == "عن"):
+            break
+        rest, name, hon, k = t[j + 1:j + 12], [], None, 0
+        while k < len(rest):
+            x = rest[k]
+            if k and x in HONORIFIC and not (x == "سلام" and rest[k + 1:k + 2] != ["الله"]):
+                hon = "prophet" if x in PROPHET_HON else "imam" if x in IMAM_HON else "blessing"
+                break
+            if k and (x in TRANSMIT or x in _MORE_VERBS or x in ("قال", "قالت", "انه", "انها", "یقول", "ان")):
+                break
+            name.append(x)
+            k += 1
+        else:
+            break                                       # no end in sight: a sentence, not an isnad
+        s = " ".join(name)
+        if not name or hon == "prophet" or _starts_with(name, PROPHET) or s in RELATIVES or is_anon(s) or not_a_name(s) or not known(s):
+            break
+        out.append(dict(name=s, term=v, imam=hon == "imam"))
+        i = j + 1 + k
+        while i < len(t) and t[i] in HONORIFIC:
+            i += 1
+    return out
