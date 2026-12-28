@@ -444,3 +444,261 @@ def isnad_in_text(matn: str, known) -> List[dict]:
         while i < len(t) and t[i] in HONORIFIC:
             i += 1
     return out
+
+
+# ---------------------------------------------------------------------------
+# a record without an isnad column that names its source itself («وفي المناقب: وقال الحسين عليه السلام …», «عن نافع قلت لابن عمر …»)
+# ---------------------------------------------------------------------------
+_HEAD_LEAD = {norm(x) for x in _DATA["head_lead"]}
+_HEAD_NOT = {norm(x) for x in _DATA["head_not"]}        # alone no name
+_HEAD_NOT1 = {norm(x) for x in _DATA["head_not_first"]}
+_HEAD_PROPHETS = {norm(x) for x in _DATA["head_prophets"]}
+_COLON = "ززز"                                          # stands for «:» in the words
+_HEAD_FROM = {"عن", "روی", "رواه", "رواها", "رواهما", "حدیث"}
+_HEAD_ASK = {"سال", "ساله", "سالت", "وساله"}
+
+
+def head_source(sanad: str, matn: str, known, written=None) -> List[dict]:
+    """The narrators a record without any names in its first words: [{name, term, imam}].
+
+    Read are, after a number, a siglum or words like «وفيه أيضا»: «عن A (عن B …)», «حديث A», «روى A»; «قال / قالت A:» (the colon is needed: else a
+    talk may begin); «سأل(ه) A»; an Imam with his honorific after «قال / كان / سئل», or as the very first word. ``known(name)`` must hold for every name,
+    ``written(name)`` for one honoured «عليه السلام». «عن أبيه» inside a chain is kept (rel=True).
+    Never the Prophet, an earlier prophet, or somebody met later in the text."""
+    raw = _OPEN_TAGS.sub(" ", f"{sanad or ''} {(matn or '')[:600]}")[:600]
+    raw = re.sub(r"\[[^\]]{0,40}\]", " ", raw)
+    raw = re.sub(r"[()\[\]\-–«»\"]", " ", raw).replace(":", f" {_COLON} ")
+    t = [x for x in norm(raw).split() if not x.isdigit()][:60]
+    i = 0
+    while i < min(6, len(t)) and (t[i] in _HEAD_LEAD or t[i] == _COLON or len(t[i]) == 1):
+        i += 1
+
+    def name_at(j):
+        """(name, its honorific, the place after it): the longest known name that begins at ``j``."""
+        for e in range(min(len(t), j + 9), j, -1):
+            n = t[j:e]
+            s = " ".join(n)
+            if any(x == _COLON or x in HONORIFIC for x in n) or s in _HEAD_NOT or n[0] in _HEAD_NOT1 or _starts_with(n, PROPHET):
+                continue
+            h, k = None, e
+            if e < len(t) and t[e] in HONORIFIC and not (t[e] == "سلام" and t[e + 1:e + 2] != ["الله"]):
+                h = "prophet" if t[e] in PROPHET_HON else "imam" if t[e] in IMAM_HON else "blessing"
+            if s in RELATIVES or is_anon(s) or not_a_name(s) or not (known(s) or h == "imam" and written and written(s)):
+                continue
+            while k < len(t) and t[k] in HONORIFIC:
+                k += 1
+            if h == "prophet" or (h == "imam" and s in _HEAD_PROPHETS):
+                return None
+            return s, h, k
+        return None
+
+    def told(j, last):
+        """The Imam the last man asked or heard, in the words after him."""
+        o = opening(" ".join(x for x in t[j:] if x != _COLON), known) if not last["imam"] else None
+        return [o] if o and o["imam"] else []
+
+    if i >= len(t):
+        return []
+    if t[i] in ("عنه", "وعنه") and t[i + 1:i + 2] == ["عن"]:     # the first man is the last record's; the others stand here
+        i += 1
+    w = t[i]
+    v = w[1:] if w[:1] in ("و", "ف") and w[1:] in _HEAD_FROM | _HEAD_ASK | {"قال", "قالت", "کان", "سیل"} else w
+    if v in _HEAD_FROM:
+        j = i + 1
+        if v != "عن" and t[j:j + 1] == ["عن"]:
+            j += 1
+        out = []
+        while len(out) < 12:
+            g = name_at(j)
+            if not g:
+                if t[j:j + 1] and t[j] in RELATIVES and t[j] != "عنه" and t[j + 1:j + 2] and (t[j + 1] in ("عن", "قال", "علیه") or t[j + 1] in _MORE_VERBS):
+                    out.append(dict(name=t[j], term="عن", imam=False, rel=True))
+                    j += 1
+                    if t[j] == "عن" or t[j] in _MORE_VERBS:
+                        j += 1
+                        continue
+                break
+            out.append(dict(name=g[0], term="عن" if v != "حدیث" else "حدیث", imam=g[1] == "imam"))
+            j = g[2]
+            while j < len(t) and t[j] in ("قال", "قالت", "انه", "انها", _COLON):
+                j += 1
+            if j < len(t) and (t[j] == "عن" and t[j - 1] not in ("قال", "قالت", _COLON) or t[j] in _MORE_VERBS):
+                j += 1
+                continue
+            out += told(j, out[-1])
+            break
+        while out and out[0].get("rel"):                # «وعنه عن أبيه»: whose father, only the record before says
+            out.pop(0)
+        return out
+    if v in ("قال", "قالت", "کان", "سیل") or v in _HEAD_ASK:
+        g = name_at(i + 1)
+        if not g:
+            return []
+        if v in ("کان", "سیل") and g[1] != "imam":
+            return []
+        if v in ("قال", "قالت") and g[1] != "imam" and t[g[2]:g[2] + 1] != [_COLON]:
+            return []
+        if v in _HEAD_ASK and g[1] == "imam":           # «سألت أبا عبد الله عليه السلام»: opening() reads it
+            return []
+        out = [dict(name=g[0], term=v, imam=g[1] == "imam")]
+        if v in _HEAD_ASK:                              # «سأل محمد بن مسلم أبا جعفر عليه السلام»
+            h = name_at(g[2])
+            return out + ([dict(name=h[0], term="سال", imam=True)] if h and h[1] == "imam" else [])
+        j = g[2]
+        while j < len(t) and t[j] in ("قال", "قالت", _COLON):
+            j += 1
+        return out + told(j, out[-1])
+    g = name_at(i)
+    if g and g[1] == "imam" and t[g[2]:g[2] + 1] == [_COLON]:
+        return [dict(name=g[0], term="", imam=True)]
+    return []
+
+
+_JOIN = {norm(x) for x in ("عن", "حدثنا", "حدثني", "حدثه", "حدثهم", "أخبرنا", "أخبرني", "أخبره", "أنبأنا", "سمعت", "سمع", "سألت", "سأل", "سألته", "يروي", "يحدث", "روى", "نا", "أنا", "ثنا")}
+_FOUND_NOT = {norm(x) for x in ("الأنصار", "المهاجرون", "أصحابنا", "أصحابه", "الناس", "القوم", "اليهود", "النصارى", "قريش", "أباه", "أبوه", "أخاه", "جده", "الأصحاب", "العلماء",
+                                    "المفسرون", "الملائكة", "إبليس", "جبريل", "جبرئيل", "جبرائيل", "غلام", "أعرابي",
+                                    "الترمذي", "البخاري", "الطبراني", "النسائي", "أبو داود", "أبي داود", "ابن ماجه", "ابن ماجة", "البيهقي", "الحاكم", "الدارقطني", "البزار", "الديلمي",
+                                    "عيسى ابن مريم", "موسى ابن عمران", "ابن آدم")}
+_TOLD = {norm(x) for x in ("قال", "قالت", "يقول", "تقول")}
+_LED = _JOIN | _TOLD | {norm(x) for x in ("حديث", "رواية", "روت", "رواه", "رواها", "ذكر", "ذكره", "قول", "كلام", "سئل", "سئلت", "سأله", "سألته", "يسأل", "نا", "ثنا", "أنبأني", "حدثتني",
+                                         "حدثتنا", "أخبرتني", "أخبرتنا", "أسند", "بإسناده", "حكى", "نقل", "كتب", "سألنا", "سمعنا")}
+_TO_WORDS = {norm(x) for x in ("لا", "لو", "لما", "لم", "لن", "ليس", "ليست", "لأن", "لقد", "لكل", "لكن", "لعن", "لعل", "ليلة", "له", "لي", "لنا", "لولا", "ليت", "لئن")}
+
+
+_ABOUT = {norm(x) for x in ("مني", "منى", "مع", "خير", "بضعة", "مضغة", "سيدة", "سيد", "سيدا", "ولي", "وصيي", "أخي", "باب", "قسيم", "أفضل", "أحب", "أول", "أقضاكم", "أقضانا", "إمام", "مولى", "مولاكم",
+                            "حجة", "وشيعته", "وذريته", "وفاطمة", "والحسن", "والحسين", "وليكم", "خليفتي", "وصي", "وارثي", "عيبة", "راية", "يعسوب", "حبيبي", "ابني", "ابنتي", "سيدي")}
+
+
+def _led(t: List[str], j: int, e: int, imam: bool, colon: bool = False, index: bool = True, quoted: bool = False) -> bool:
+    """Whether the words around ``t[j:e]`` make him the one who reports, not a man of the story («جاء عمر إلى النبي», «قالت فاطمة لأسماء»)."""
+    lead = t[:j]
+    if not any(len(x) > 1 and x not in _HEAD_LEAD for x in lead):   # the record begins with him («جابر إذا وضع الطعام …»)
+        if imam or " ".join(t[j:e]) in IMAM_LAQAB | {"المهدی", "القایم", "الحجه"}:                  # «الصادق عليه السلام: الحزم …», not «المهدي طاووس أهل الجنة»
+            return colon or any(x in _TOLD for x in t[e:e + 4])
+        rest = [x for x in t[e:e + 6] if x not in HONORIFIC and x not in ("الله", "عنه", "عنها", "عنهما")]
+        if colon or rest[:1] and rest[0] in _TOLD:
+            return True
+        return index and rest[:1] not in (["هو"], ["کان"], ["کانت"], []) and not (rest[0][:1] == "و" and len(rest[0]) > 3)
+    w = lead[-1]
+    v = w[1:] if w[:1] in ("و", "ف") and w[1:] in _LED | {"ان"} else w
+    k = e
+    while k < len(t) and (t[k] in HONORIFIC or t[k] in ("السلام", "الله", "عنه", "عنها", "عنهما")):
+        k += 1
+    after = t[k] if k < len(t) else ""
+    before = [x for x in lead[:-1] if len(x) > 1 and x not in _HEAD_LEAD and x not in HONORIFIC]
+    if v in ("الی", "ل") and any(x.endswith(("کتب", "کتبت", "باسناده", "باسناد", "بالاسناد")) for x in lead[-5:]):   # who is written to answers; «بإسناده إلى الرضا»
+        return imam or v == "الی" and "اسناد" in " ".join(lead[-5:])
+    if v == "ان":                                               # «أن عمر قال: وافقت ربي»
+        z = t[k + 1] if k + 1 < len(t) else ""
+        return len(before) <= 1 and after in _TOLD | {"اخبره", "حدثه", "اخبرهم", "حدثهم"} and not (z == "الی" or z[:1] == "ل" and len(z) > 2 and z not in _TO_WORDS)
+    if v == "کلام" and not imam:
+        return False
+    if after in _ABOUT or quoted and v in _TOLD and not imam:   # «قال: علي مني وأنا من علي»: who is spoken about
+        return False
+    if v == "عن" and any(x.lstrip("وف").startswith(("سیل", "سال", "یسال", "تسال", "سوال")) for x in lead[-7:-1]) and not any(
+            x in _TOLD or x == "عن" for x in lead[-6:-1]):       # «سئل عليه السلام عن محمد بن عبد الله»: who is asked about
+        return False
+    if t[j:e] == ["علی"] and not imam and v in ("کتب", "یقول", "تقول", "قلت"):    # «من تقول عليَّ ما لم أقل»
+        return False
+    if v not in _LED or v == "انا":                             # «أنا عبد الله وأخو رسول الله»
+        return False
+    if v in ("سال", "ساله", "کتب") and _starts_with(t[k:k + 4], PROPHET):    # «سأل عمر رسول الله»: in the story
+        return False
+    if not imam and len(before) > 3 and v in _TOLD | {"رواه", "رواها", "ذکر", "ذکره", "نقل", "حکی"}:    # late in the text: a commentator, or a man of the story
+        return False
+    return imam or v not in _TOLD or not (after == "الی" or after[:1] == "ل" and len(after) > 2 and after not in _TO_WORDS)
+
+
+def found_chain(text: str, found: List[str], written=None, index: bool = True) -> List[dict]:
+    """The names a reader found in ``text`` (any order) as places [{name, term, imam}]: the first of them, and those after it as long as a word of
+    transmission («عن», «حدثنا», «سمعت» …) joins each to the one before. Two people of one text are no isnad by themselves («قال ابن عباس … وقال قتادة»),
+    so the row ends at the first gap. The first must be led in as one who reports (``_led``); ``written(name)`` must hold for each. ``index``: the book is ordered by companion,
+    so a record may open with his name and go on with the report («جابر إذا وضع الطعام فخذوا من حافته»). A name that does not stand in the text word for word, the Prophet and unnamed people are left out."""
+    t = [x for x in norm(text).split() if not x.isdigit()]
+    c = [x for x in norm(text.split(":")[0]).split() if not x.isdigit()] if ":" in text else []
+    colons, n0 = set(), 0                                       # how many words stand before each colon
+    for part in text.split(":")[:-1]:
+        n0 += sum(not x.isdigit() for x in norm(part).split())
+        colons.add(n0)
+    spots = []
+    for name in found:
+        n, h = _strip_honorific(norm(name).split())
+        if h == "prophet":
+            continue
+        s = " ".join(n)
+        if not n or s in _HEAD_NOT or s in _HEAD_PROPHETS or s in _FOUND_NOT or n[0] in _HEAD_NOT1 or _starts_with(n, PROPHET) or s in RELATIVES or is_anon(s) or not_a_name(s):
+            continue
+        j = next((j for j in range(len(t) - len(n) + 1) if t[j:j + len(n)] == n), None)
+        if j is not None:
+            spots.append((j, j + len(n), s))
+    out, end = [], 0
+    for j, e, s in sorted(spots, key=lambda x: (x[0], -x[1])):
+        if out and j < end:                                     # inside the name before it
+            continue
+        gap, mid = [x for x in t[end:j] if x not in HONORIFIC], []
+        if out:
+            if not (len(gap) <= 7 and any(x in _JOIN for x in gap)) or any(x in ("وقال", "وعن", "وروي", "وفي") for x in gap):
+                break
+            left = []                                           # «عن A عن أبيه عن B»: the unnamed one between them is a place too
+            for x in gap + ["عن"]:
+                if x in _JOIN or x in _TOLD:
+                    if left:
+                        mid.append(" ".join(left))
+                    left = []
+                elif x not in ("انه", "انها", "السلام", "الله", "عنه", "عنها", "عنهما", "تعالی"):
+                    left.append(x)
+            if any(not (m in RELATIVES or is_anon(m)) for m in mid):
+                break
+        h = t[e:e + 1]
+        if h and h[0] in PROPHET_HON:
+            break
+        if not out and not _led(t, j, e, bool(h) and h[0] in IMAM_HON, e <= len(c) <= e + 4, index, j in colons) or written and not written(s):
+            if out:
+                break
+            continue
+        out += [dict(name=m, term="عن", imam=False, kind="relative" if m in RELATIVES else "anon") for m in mid]
+        out.append(dict(name=s, term="عن" if out else (t[j - 1] if j and t[j - 1] in _JOIN else "قال"), imam=bool(h) and h[0] in IMAM_HON))
+        end = e
+    return out
+
+
+_BN = {"بن", "ابن", "بنت", "ابنه"}
+_LED_WORDS = {norm(x) for x in ("حسن", "صدقة", "عبادة", "غيره", "سعد", "أسد", "بشر", "رجاء", "سلام", "نعيم", "ربيع", "نصر", "فضل", "عطاء", "كثير", "شجاع", "طاهر", "صالح", "ثابت", "واصل", "غالب", "عامر",
+                                "حرب", "قيس", "زائدة", "جميل", "سهل", "سهيل", "ليث", "نافعا", "معروف", "مسلم", "مؤمن", "سعيد", "خالد", "أبي", "أمية", "حق", "نور", "رحمة", "هدى", "وفاء", "خير", "أهل", "رجل", "عمرة", "الثقة", "الحكم", "مرة",
+                                "بقية", "شيخ", "والدي", "عباد", "بيان", "مطر", "زر", "ذر", "سمي", "محمد", "أحمد", "حبيب", "روح", "سيف", "هدبة", "عبيد", "صاحب", "نوح", "سنان", "الفضل", "العباس",
+                                "الحجاج", "وهب", "معن", "ثور", "فهد", "عون", "بحر", "شريك", "عبدة", "قاسم", "منصور", "البراء", "الأسود", "عمارة", "شبابة")}
+_ALA = re.compile(r"(?<![\w])([وف]?)على(?![\w])")
+
+
+def led_names(text: str, known) -> List[str]:
+    """The known names in the first words of ``text`` that stand where one who reports stands: at its very beginning, or after a word of transmission.
+    What ``found_chain`` is given when no reader has read the text (identify 56: our own finder, without a model)."""
+    t = [x for x in norm(text).split() if not x.isdigit()][:70]
+    out, j = [], 0
+    while j < len(t):
+        w = t[j - 1] if j else ""
+        v = w[1:] if w[:1] in ("و", "ف") and w[1:] in _LED | {"ان"} else w
+        if not (v in _LED or v in ("ان", "الی") or not any(len(x) > 1 and x not in _HEAD_LEAD for x in t[:j])) or t[j] in HONORIFIC:
+            j += 1
+            continue
+        for e in range(min(len(t), j + 9), j, -1):
+            n = " ".join(t[j:e])
+            if any(x in HONORIFIC or x in _JOIN or x in _TOLD for x in t[j:e]) or e == j + 1 and n in _LED_WORDS and t[e:e + 1] not in (["بن"], ["ابن"]) or not known(n):
+                continue
+            if t[j][:1] == "ل" and known(" ".join([t[j][1:]] + t[j + 1:e])):       # «قال لعلي بن أبي طالب»: who is spoken to
+                break
+            while e < len(t) and (t[e] in _BN or t[e - 1] in _BN):                 # the databases know only the beginning of his name
+                e += 1
+                if t[e - 1] in ("عبد", "ابی", "ابو", "ام") and e < len(t):
+                    e += 1
+            if t[e - 1] not in _BN:                             # (the text is cut after «أنس بن»)
+                out.append(" ".join(t[j:e]))
+            j = e - 1
+            break
+        j += 1
+    return out
+
+
+def plain_ala(text: str) -> str:
+    """``text`` without the preposition «على», which reads as the name «علي» once the letters are normalised."""
+    return _ALA.sub(r"\1فوق", re.sub("[\u064b-\u0652\u0670]", "", text))

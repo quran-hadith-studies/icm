@@ -216,10 +216,28 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
 def todo(c: sqlite3.Connection, lo: int = 0, hi: int = 1 << 60) -> List[int]:
     """The hadiths a chain can be read of: an isnad of any length («عن ابن عباس قال»; until identify 54 only those over 20 characters), or a text that
     opens with whom the narrator asked (``sanad_parse.opening``) or goes on with the isnad (``isnad_in_text``)."""
-    from .. import sanad_parse
+    from .. import identity, sanad_parse
     known = lambda n: True
-    return [r[0] for r in c.execute("select rowid, length(sanad) > 0, substr(matn, 1, 300) from hadith where rowid between ? and ? order by rowid", (lo, hi))
-            if r[1] or sanad_parse.opening(r[2], known) or sanad_parse.isnad_in_text(r[2], known)]
+    linked = linked_ids()
+    return [r[0] for r in c.execute("select rowid, length(sanad) > 0, substr(matn, 1, 700), id, book from hadith where rowid between ? and ? order by rowid", (lo, hi))
+            if r[1] or r[3] in linked or sanad_parse.opening(r[2], known) or sanad_parse.isnad_in_text(r[2], known) or sanad_parse.head_source("", r[2], known) or identity._led_chain("", r[2], r[4])]
+
+
+def linked_ids() -> set:
+    """The hadiths whose isnad Noor linked by hand or hadith.ai tagged, also when the corpus has it inside the text and the isnad column is empty (Wasail, the Faqih):
+    18,630 of them had no narrator until identify 56."""
+    from .. import hadithai
+    if not os.path.exists(config.NARRATORS_DB):
+        return set()
+    n = sqlite3.connect(f"file:{config.NARRATORS_DB}?mode=ro", uri=True)
+    try:
+        out = {str(config.NOOR_OFFSET + r[0]) for r in n.execute("select distinct hadith_id from slot")}
+    finally:
+        n.close()
+    if hadithai.available():                                    # hadith.ai's own tags, under the bare number and Noor's
+        for (h,) in hadithai._conn().execute("select distinct hid from mention where i >= 0"):
+            out |= {str(h), str(config.NOOR_OFFSET + h)}
+    return out
 
 
 def bare(rows) -> set:

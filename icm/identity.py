@@ -393,6 +393,55 @@ def _with_isnad_in_text(ch: dict, more: List[dict]) -> dict:
     return ch
 
 
+def _with_head(ch: dict, rec: dict, known) -> dict:
+    """The chain of a record without any narrator that names its source in its first words (``sanad_parse.head_source``). Two and more in a row are an
+    isnad like others (flag ``in_text``); a man alone has no neighbour to tell who he is (flag ``opening``: a suggestion, unless an Imam)."""
+    got = sanad_parse.head_source(rec.get("sanad"), rec.get("matn"), lambda n: names.is_usual(names.written_key(n)), known)
+    i = max((e["i"] for e in ch["elems"]), default=-1) + 1
+    alone = sum(not g["imam"] for g in got) < 2
+    for g in got:
+        kind = "relative" if g.get("rel") else "name"
+        ch["elems"].append(_elem(i, g["name"], g["term"], kind, imam_hint=g["imam"], **({"opening": True} if alone else {"in_text": True})))
+        i += 1
+    if got and got[-1]["imam"]:
+        ch["speaker"] = dict(kind="imam", raw=got[-1]["name"], term=got[-1]["term"], elem=len(ch["elems"]) - 1)
+    if got:
+        ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
+    return ch
+
+
+def _with_led(ch: dict, rec: dict) -> dict:
+    """The chain of a record nothing else read a narrator in, with the names that stand where one who reports stands (``sanad_parse.led_names``,
+    ``found_chain``). Whoever our rules read them as is a suggestion (flag ``led``), an Imam too."""
+    got = _led_chain(rec.get("sanad"), rec.get("matn"), rec.get("book"))
+    i = max((e["i"] for e in ch["elems"]), default=-1) + 1
+    for g in got:
+        ch["elems"].append(_elem(i, g["name"], g["term"], g.get("kind", "name"), imam_hint=g["imam"], opening=True, led=True))
+        i += 1
+    if got:
+        ch["flags"] = [x for x in ch["flags"] if x != "no_sanad"]
+    return ch
+
+
+COMPANION_BOOKS = set(sanad_parse._DATA.get("companion_books", []))
+
+
+def _led_chain(sanad, matn, book=None) -> List[dict]:
+    text = sanad_parse.plain_ala(sanad_parse._OPEN_TAGS.sub(" ", f"{sanad or ''} {(matn or '')[:700]}"))
+    return sanad_parse.found_chain(text, sanad_parse.led_names(text, lambda n: names.is_usual(names.written_key(n))), index=book in COMPANION_BOOKS)
+
+
+def _may_be_named(e: dict) -> bool:
+    """Whether a place is, or may be, a narrator: not the book's author, and not wording an isnad column holds instead of one («في حديث علي»,
+    «في مجمع البيان», «راوي الحديث»), which ``attach_candidates`` drops later."""
+    if e.get("role") == "collector":
+        return False
+    if e.get("exact") or e.get("hai") or e["kind"] not in ("name", "anon"):
+        return True
+    core = _clean(dict(e))
+    return bool(core) and not not_a_narrator(core) and not names.fragment(core) and not _sentence_like(core) if e["kind"] == "name" else False
+
+
 def _with_opening(ch: dict, rec: dict) -> dict:
     """The chain with the person the text opens with as its last place («… عن سماعة قال» | «سألت أبا عبد الله عليه السلام»), when the isnad
     does not hold him. Not for the isnads Noor and the KG linked by hand: they count him already. The place comes last, so no other number changes."""
@@ -402,7 +451,10 @@ def _with_opening(ch: dict, rec: dict) -> dict:
         return _with_isnad_in_text(ch, more)
     o = sanad_parse.opening(rec.get("matn"), known)
     if not o:
-        return ch
+        named = lambda: any(_may_be_named(e) for e in ch["elems"])
+        if not named():
+            _with_head(ch, rec, known)
+        return ch if named() else _with_led(ch, rec)
     k = names.written_key(o["name"])
     own = [names.written_key(e["name"] or "") for e in ch["elems"] if e.get("role") != "collector"]
     if any(k == q or f" {k} " in f" {q} " or (len(q.split()) > 1 and f" {q} " in f" {k} ") for q in own if q):
@@ -1864,7 +1916,7 @@ def _opening_unsure(rows) -> int:
     for _, _, places, _ in rows:
         for e in places:
             a = e.get("auto")
-            if e.get("opening") and not e.get("imam_hint") and a:
+            if e.get("opening") and (e.get("led") or not e.get("imam_hint")) and a:
                 e["sugg"] = dict(id=a["id"], rule="opening", src="opening", prec=OPENING_PREC, ev=dict(read=a["rule"]))
                 del e["auto"]
                 n += 1

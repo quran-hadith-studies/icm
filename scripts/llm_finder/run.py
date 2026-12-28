@@ -8,7 +8,7 @@
 the models find there is judged by a reader. A name counts only when it stands in the text word for word. Models: opencode's free ones
 (``opencode models``), without a key. Only published hadith texts are sent.
 """
-import argparse, collections, concurrent.futures, json, os, random, re, sqlite3, subprocess, sys, tempfile
+import argparse, collections, concurrent.futures, json, os, random, re, sqlite3, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from icm import config, sanad_parse
 from icm.names import written_key
@@ -44,14 +44,17 @@ def draw(out):
     print(len(items), "hadiths")
 
 
-def ask(out, model, workers):
+def ask(out, model, workers, size=10):
     items = json.load(open(f"{out}/items.json"))
-    path = f"{out}/{model.replace(':', '_')}.json"
+    path = f"{out}/{re.sub('[:/]', '_', model)}.json"
     done = json.load(open(path)) if os.path.exists(path) else {}
-    groups = [items[k:k + 10] for k in range(0, len(items), 10)]
+    items = [x for x in items if x["id"] not in done]
+    groups = [items[k:k + size] for k in range(0, len(items), size)]
 
     def one(g):
         q = ASK + "\n\n".join(f"[{n}] {x['text']}" for n, x in enumerate(g, 1))
+        if model.startswith("nvidia:"):                          # build.nvidia.com, free key in NVIDIA_API_KEY
+            return g, nvidia(model[7:], q)
         if model.startswith("local:"):                           # ollama on this machine
             return g, local(model[6:], q)
         with tempfile.TemporaryDirectory() as d:                 # an empty folder: nothing of the project is in reach
@@ -64,14 +67,55 @@ def ask(out, model, workers):
             return g, json.loads(m.group(0)) if m else None
         except ValueError:
             return g, None
-    todo = [g for g in groups if any(x["id"] not in done for x in g)]
+    todo = groups
+    saved = time.time()
+
+    def save():                                                  # whole or not at all: a stop in the middle loses a minute, never the file
+        json.dump(done, open(path + ".new", "w"), ensure_ascii=False)
+        os.replace(path + ".new", path)
     with concurrent.futures.ThreadPoolExecutor(workers) as ex:
-        for g, a in ex.map(one, todo):
+        for f in concurrent.futures.as_completed([ex.submit(one, g) for g in todo]):
+            g, a = f.result()
             for n, x in enumerate(g, 1):
                 if isinstance(a, dict) and isinstance(a.get(str(n)), list):
                     done[x["id"]] = [str(y) for y in a[str(n)]]
-            json.dump(done, open(path, "w"), ensure_ascii=False)
-    print(model, len(done), "of", len(items), "answered")
+            if time.time() - saved > 30:
+                save()
+                saved = time.time()
+    save()
+    print(model, len(done), "answered,", sum(x["id"] not in done for x in items), "not")
+
+
+def nvidia_key():
+    """From NVIDIA_API_KEY, else the file ~/.nvidia_key (outside every repository)."""
+    return os.environ.get("NVIDIA_API_KEY") or open(os.path.expanduser("~/.nvidia_key")).read().strip()
+
+
+_gate, _next = threading.Lock(), [0.0]
+
+
+def nvidia(model, q, per_minute=int(os.environ.get("NVIDIA_RPM", "30"))):
+    """One question to NVIDIA's API, never faster than ``per_minute`` over all workers; waits when it is told to (429)."""
+    import urllib.error, urllib.request
+    body = json.dumps(dict(model=model, temperature=0, max_tokens=6000, messages=[dict(role="user", content=q)],
+                           chat_template_kwargs=dict(enable_thinking=False))).encode()
+    for attempt in range(5):
+        with _gate:
+            time.sleep(max(0.0, _next[0] - time.time()))
+            _next[0] = time.time() + 60 / per_minute
+        try:
+            r = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", body,
+                                       {"Content-Type": "application/json", "Authorization": "Bearer " + nvidia_key()})
+            t = json.load(urllib.request.urlopen(r, timeout=180))["choices"][0]["message"].get("content") or ""
+            m = re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", t, flags=re.S), re.S)
+            return json.loads(m.group(0)) if m else None
+        except urllib.error.HTTPError as x:
+            if x.code in (401, 403, 404):
+                raise SystemExit(f"{model}: {x.code} {x.read()[:200]!r}")
+            time.sleep(int(x.headers.get("Retry-After") or 0) or 20 * (attempt + 1))
+        except (OSError, ValueError, KeyError):
+            time.sleep(5)
+    return None
 
 
 def local(model, q):
@@ -121,7 +165,7 @@ def score(out):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("step", choices=("draw", "ask", "score")); p.add_argument("--out", required=True)
-    p.add_argument("--model"); p.add_argument("--workers", type=int, default=5)
+    p.add_argument("--model"); p.add_argument("--workers", type=int, default=5); p.add_argument("--size", type=int, default=10)
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    draw(a.out) if a.step == "draw" else ask(a.out, a.model, a.workers) if a.step == "ask" else score(a.out)
+    draw(a.out) if a.step == "draw" else ask(a.out, a.model, a.workers, a.size) if a.step == "ask" else score(a.out)

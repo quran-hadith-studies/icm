@@ -264,6 +264,14 @@ def is_written(k: str) -> bool:
     return bool(c is not None and c.execute("select 1 from name where k=? limit 1", (k,)).fetchone())
 
 
+@functools.lru_cache(maxsize=200_000)
+def is_usual(k: str, one: int = 200, more: int = 2) -> bool:
+    """Whether the databases' isnads write a name so often enough to trust it outside an isnad: a single word 200 times («مجمع» 27, «نافع» 15,134)."""
+    c = _conn()
+    n = c.execute("select sum(f.n) from form f join name on name.id=f.nid where name.k=?", (k,)).fetchone()[0] if c is not None else 0
+    return (n or 0) >= (more if " " in k else one)
+
+
 def vocab() -> dict:
     """{token: number of written names it is in} over the names file: what words a narrator's name is made of."""
     p = config.NAMES_DB
