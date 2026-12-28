@@ -14,6 +14,7 @@
   build names                    names.sqlite: which person a written name is, in which company (Noor slots + the KG's tagged isnads; needs KG_SRC)
   build corpus-ctx               corpus_ctx.sqlite: which person a written name is beside the same settled neighbours over v02's table (a minute; run after chain-narrators)
   build chain-narrators          the table chain_narrator in v02's hadith.sqlite: who every place of every isnad is (exact / auto / suggested), hours
+  build sister-tags              data/sister_tags.json: what a hadith's other copies say about its open and suggested names (a minute; after chain-narrators, before the next one)
   build open-names               the names the table left open, as CSV lists for a rijal expert (candidates, books, the whole hadith; run after chain-narrators)
   build gpt-research --tsv F     data/gpt_research.json + table chain_narrator_research: the open places a researcher read in ChatGPT (run before chain-narrators)
   build twins                    twins.sqlite: for every hadith the other hadiths with the same opening that carry narrator ids (preprocess for twin_fuzzy)
@@ -75,7 +76,7 @@ def main(argv=None) -> int:
     sub.add_parser("eval")
     sub.add_parser("app", add_help=False)           # own parser in icm.app
     hp = sub.add_parser("helper", add_help=False)   # own parser in icm.helper
-    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
+    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
     b.add_argument("--model", default="BAAI/bge-m3", help="build vec: the embedding model (Hugging Face name)")
     b.add_argument("--limit", type=int, help="build lex / vec: only the first N rows of each corpus (a trial)")
     b.add_argument("--out", help="build lex / vec / parts: another output path")
@@ -139,6 +140,10 @@ def main(argv=None) -> int:
         if a.what == "chain-narrators":
             from .build import chain_narrators
             print(chain_narrators.run())
+            return 0
+        if a.what == "sister-tags":
+            from .build import sister_tags
+            sister_tags.run()
             return 0
         if a.what == "gpt-research":
             from .build import gpt_research

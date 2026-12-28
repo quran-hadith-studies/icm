@@ -1063,7 +1063,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
             if i and not e.get("exact") and e["kind"] == "name":
                 e["exact"], e["by"] = i, "wiki"
                 e["cands"] = [dict(id=i, label=_label(i), score=9.0, cov=1.0, exact=True, tier="exact", reason="تأییدشده در ویکی راویان")]
-    n_auto = _gpt_places(rows) + _site_links(rows) + _author_again(rows) + _school_imams(rows) + _manual_names(rows)
+    n_auto = _gpt_places(rows) + _site_links(rows) + _sister_links(rows, wk) + _author_again(rows) + _school_imams(rows) + _manual_names(rows)
     fam = _family_index([(pl, ks, (rec or {}).get("book")) for _, rec, pl, ks in rows])
     gs = {db: (names._getter(db), names.cfg(db)) for db in ("noor", "kg")} if names.available() else {}
     todo = lambda e: not e.get("exact") and e["kind"] == "name" and not e.get("auto")
@@ -1134,6 +1134,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     n_auto += _first_father_links(rows)                         # «ومنه، عن أبيه عن سعد» in a late compilation: whose father, by the teacher after him
     n_auto += _neighbour_links(rows, trad, wk)
     n_auto += _new_persons(rows)                                # a full name no database has anyone like: the person made for it in the wiki
+    _sister_names(rows, wk)                                   # an open name another copy of the hadith has settled: a suggestion
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
     for ch, _, places, _ in rows:
         for e in places:
@@ -1418,6 +1419,55 @@ def _site_links(rows) -> int:
                         e["auto"]["ev"] = dict(copy=ref)
                     e.pop("sugg", None)
                     n += 1
+    return n
+
+
+try:
+    # v02 hadith id -> {written name: person}: what the hadith's other copies say (build/sister_tags.py)
+    with open(os.path.join(os.path.dirname(__file__), "data", "sister_tags.json"), encoding="utf-8") as _fh:
+        SISTERS: Dict[str, dict] = json.load(_fh)
+except (FileNotFoundError, ValueError):
+    SISTERS = {}
+SISTER_PREC = 0.97           # the place's own suggestion and a copy, each on its own, name one man; copies alone: 99.9% of the names the sources tag
+SISTER_NAME_PREC = 0.85      # copies alone, on names that were open and then researched one by one: 93%, without the most frequent pattern 80%
+AUTO_SRC_FA["sister"] = ("دو گواه: شواهدِ خودِ این جا همین شخص را پیشنهاد کرده بود، و در نقلِ دیگری از همین حدیث (هم‌خانواده) همین نام، کنارِ همان راویِ همسایه، "
+                         "همین شخص تعیین شده است (data/sister_tags.json)")
+SUGG_FA["sister_name"] = ("«{name}» این‌جا باز مانده، ولی در نقلِ دیگری از همین حدیث (هم‌خانواده) همین نام، کنارِ همان راویِ همسایه، این شخص است (data/sister_tags.json)")
+
+
+def _sister(rows, wk: dict, part: str):
+    """The places ``data/sister_tags.json`` speaks of that are still without a sure person: (place, person, the copy)."""
+    tags, refs = SISTERS.get(part) or {}, SISTERS.get("refs") or {}
+    for ch, rec, places, ks in rows:
+        hid = str(rec["hid"]) if rec and rec.get("corpus") == "v02" else None
+        got = tags.get(hid) if hid else None
+        if not got:
+            continue
+        for e, k in zip(places, ks):
+            k = k if k in got else names.written_key(e.get("clean") or e["name"] or "")
+            pid = got.get(k)
+            if pid and not e.get("exact") and not e.get("auto") and not e.get("frag") and e["kind"] in ("name", "relative") \
+                    and (k, pid) not in wk["rejected"] and (not e.get("amb") or pid in e["amb"]):
+                yield e, pid, (refs.get(hid) or {}).get(k)
+
+
+def _sister_links(rows, wk: dict) -> int:
+    """A name whose own evidence suggested a person that another copy of the hadith has settled beside the same neighbour: the middle level."""
+    n = 0
+    for e, pid, copy in _sister(rows, wk, "sure"):
+        e["auto"] = dict(id=pid, rule="sister", n=1, tot=1, src="sister", prec=SISTER_PREC, **({"ev": dict(copy=copy)} if copy else {}))
+        e.pop("sugg", None)
+        n += 1
+    return n
+
+
+def _sister_names(rows, wk: dict) -> int:
+    """A name nothing decided or suggested, settled in another copy of the hadith beside the same neighbour: a suggestion."""
+    n = 0
+    for e, pid, copy in _sister(rows, wk, "fill"):
+        if not e.get("sugg"):
+            e["sugg"] = dict(id=pid, rule="sister_name", src="sister", prec=SISTER_NAME_PREC, **({"ev": dict(copy=copy)} if copy else {}))
+            n += 1
     return n
 
 

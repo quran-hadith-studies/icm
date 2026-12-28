@@ -95,7 +95,7 @@ def OPEN_WHY(e: dict, cands: list, clean: Optional[str] = None) -> str:
 
 
 # rules that read a written name or a data file only: the neighbours they stood between are no part of their process
-NO_CONTEXT = {"site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
+NO_CONTEXT = {"sister", "sister_name", "site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
               "author_name", "author_words", "author_self", "imam_title", "imam_lineage", "prophet", "school_imam", "new_person", "new_person_low",
               "wide_lead", "wide_lead_weak", "wide_lead_dots", "wide_like", "wide_like_weak", "wide_like_name", "clear_lead", "like_written",
               "cited_name", "cited_source", "term_imam", "gpt_research", "gpt_cited", "gpt_research_unsure"}

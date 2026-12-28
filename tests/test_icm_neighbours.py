@@ -324,6 +324,7 @@ def test_a_loose_match_with_no_matched_neighbour_gives_nothing():
 
 def test_the_reference_before_a_name_and_the_group_abbreviation():
     assert sanad_parse.strip_nonname("1 الکافی 1 1 396 6 علی")["core"] == "علی"
+    assert sanad_parse.strip_nonname("السیاری وسمعته")["core"] == "السیاری" and sanad_parse.strip_nonname("جعفر بن فروي")["core"] == "جعفر بن فروی"
     assert sanad_parse.is_anon_group("العدة") and not sanad_parse.is_anon_group("العدة من اصحابنا")
 
 
