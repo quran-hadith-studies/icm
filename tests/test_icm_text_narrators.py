@@ -166,3 +166,56 @@ def test_better_takes_only_what_the_new_neighbour_explains():
     assert better(was, now, (4, "relative", sajjad, "auto"), None)
     # one Imam for another only by the name after him: no
     assert not better(("محمد بن علی", "name", baqir, "auto", "ctx3"), ("محمد بن علی", "name", sadiq, "auto", "ctx3"), (1, "relative", "noor:3", "auto"), (300, "name", ali, "auto"))
+
+
+def _hadithai(names_, src="hadithai"):
+    from icm import identity
+    return dict(wid="v02:1", source=src, elems=[identity._elem(i, n, None, "relative" if n in ("ابیه", "جده") else "name") for i, n in enumerate(names_, 1)])
+
+
+def test_skipped_after_a_name_our_reading_does_not_have(all_known):
+    """«بإسناده إلى جابر عن أبي جعفر عن أبيه عن جده» (800416798): our reading has no place for جابر, his words in the text do."""
+    from icm import identity
+    s = "و في أمالي شيخ الطّائفة - قدّس سرّه -، بإسناده إلى جابر : عن أبي جعفر ، عن أبيه ، عن جدّه - عليهم السّلام - :"
+    ch = identity._with_skipped(_hadithai(["شیخ الطایفه", "جابر"]), dict(sanad=s))
+    assert [e["name"] for e in ch["elems"]] == ["شیخ الطایفه", "جابر", "ابی جعفر", "ابیه", "جده"]
+    s = "في أمالي شيخ الطائفة بإسناده إلى جابر عن أبي جعفر عليه السلام عن أبيه عن جده عليهم السلام"
+    ch = identity._with_skipped(_hadithai(["شیخ الطایفه", "جابر", "ابیه", "جده"]), dict(sanad=s))
+    assert [e["name"] for e in ch["elems"]] == ["شیخ الطایفه", "جابر", "ابی جعفر", "ابیه", "جده"]
+
+
+def test_an_unknown_man_does_not_end_the_isnad(monkeypatch):
+    from icm import identity
+    monkeypatch.setattr(identity.names, "is_written", lambda k: "زقزوق" not in k and "واخبرنا" not in k)
+    monkeypatch.setattr(identity.names, "is_usual", lambda k, *a: True)
+    s = "عن المفيد قال أخبرنا المظفر بن محمد قال حدثنا زقزوق بن بقبوق الفلاني قال حدثنا الحسن بن محبوب عن أبي بصير"
+    ch = identity._with_skipped(_hadithai(["المفید"]), dict(sanad=s))
+    assert [e["name"] for e in ch["elems"]] == ["المفید", "المظفر بن محمد", "زقزوق بن بقبوق الفلانی", "الحسن بن محبوب", "ابی بصیر"]
+    ch = identity._with_skipped(_hadithai(["المفید"]), dict(sanad="عن المفيد قال حدثنا زقزوق بن بقبوق الفلاني"))
+    assert [e["name"] for e in ch["elems"]] == ["المفید"]                   # nobody known after him
+    ch = identity._with_skipped(_hadithai(["محمد بن رافع", "الشیبانی"]), dict(sanad="أخبرنا محمد بن رافع قال ثنا سفيان وأخبرنا محمد بن المثنى عن الشيباني"))
+    assert not any("واخبرنا" in e["name"] for e in ch["elems"])              # two men in one
+
+
+def test_kunya_before_his_father_is_the_imam():
+    from icm import identity
+    from icm.build.chain_narrators import better
+    noor = identity._NOOR_OF_KEY
+    def read(names_, **auto):
+        pl = _hadithai(names_)["elems"]
+        for e in pl:
+            if e["name"] in auto:
+                e["auto"] = dict(id=auto[e["name"]], src="twin_fuzzy", rule="twin_fuzzy")
+        from icm import names
+        ch = dict(wid="v02:1", elems=pl)
+        identity._kunya_father([(ch, {}, pl, [names.written_key(e["name"]) for e in pl])], {"v02:1": "shia"})
+        return [(e.get("auto") or {}).get("id") for e in pl]
+    assert read(["جابر", "ابی جعفر", "ابیه", "جده"])[1] == noor["baqir"]
+    assert read(["جعفر بن محمد", "ابیه"], **{"جعفر بن محمد": "noor:2137"})[0] == noor["sadiq"]
+    assert read(["جعفر بن محمد", "ابیه", "محمد بن نصیر"], **{"جعفر بن محمد": "noor:2137"})[0] == "noor:2137"
+    # the father of a man who does not stay before him is not taken; the father of the Imam who stands there is
+    old, new = ("ابیه", "relative", "noor:7", "auto", "father_of_prev"), ("ابیه", "relative", noor["kazim"], "auto", "father_of_prev")
+    assert not better(old, new, (4, "name", noor["ali"], "auto"), None, noor["rida"])
+    assert better(old, new, (4, "name", noor["rida"], "auto"), None, noor["rida"])
+    # «علي عن أبيه عن السراد» is علي بن إبراهيم
+    assert not better(("علی", "name", "noor:3915", "auto", "twin_fuzzy"), ("علی", "name", noor["ali"], "auto", "prev"), (303, "name", noor["sadiq"], "auto"), (5, "relative", "noor:9", "auto"))

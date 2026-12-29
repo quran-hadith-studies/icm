@@ -443,7 +443,7 @@ def _may_be_named(e: dict) -> bool:
 
 
 SKIP_BASE = 300                      # a name hadith.ai's tags left out of an isnad is 300 + its position in our own reading of it: no other number moves
-_SKIP_LEAD = {norm(x) for x in ("كان", "ان", "انه", "قد", "و", "ف", "سمعت", "سمع", "يعني", "مولانا", "سيدنا", "الامام", "الإمام")}
+_SKIP_LEAD = {norm(x) for x in ("كان", "ان", "انه", "قد", "و", "ف", "سمعت", "سمع", "يعني", "مولانا", "سيدنا", "الامام", "الإمام", "لي")}
 _SKIP_STOP = {norm(x) for x in ("رواه", "ورواه", "روى", "وروى", "مثله", "نحوه", "قيل", "وقيل")}
 _NOBODY = {norm(x) for x in ("سمعته", "من", "ك", "ح", "هو", "فيه", "له", "الله", "ربه", "جبرئيل", "جبرئيل الروح الأمين", "جبريل", "جبرائيل", "ميكائيل", "اسرافيل", "النبي", "الرب", "القلم", "اللوح", "جميعا",
                              "قال", "حدثت", "أخبرت", "نبئت", "لامرأته", "لابنه", "لأصحابه", "حدثناه", "حدثاه", "اخبرناه", "المعنى", "رفعه", "مرفوعا", "بعضهم", "غيره", "ابو", "ابن", "ابي", "عبد")}
@@ -453,6 +453,8 @@ def _skipped_name(e: dict) -> Optional[Tuple[str, str, bool]]:
     """(name, kind, is an Imam) of one element of ``sanad_parse.parse`` that hadith.ai did not tag, or None when it is no narrator's name for sure."""
     if e["kind"] == "relative":
         return (e["name"], "relative", bool(e.get("honorific"))) if e["name"] in sanad_parse.RELATIVES else None
+    if norm(e["name"]) == norm("أبي يحدث"):
+        return norm("أبي"), "relative", bool(e.get("honorific"))
     if e["kind"] == "anon":
         return (e["name"], "anon", False) if len(e["name"].split()) <= 3 and sanad_parse.is_anon(e["name"]) else None
     if e["kind"] != "name" or e.get("alts"):
@@ -469,10 +471,35 @@ def _skipped_name(e: dict) -> Optional[Tuple[str, str, bool]]:
     return (name, "name", bool(e.get("honorific"))) if k in _WORDED_NAMES or names.is_written(k) else None
 
 
+_LOOKS_LIKE_A_NAME = {norm(x) for x in ("بن", "ابن", "أبو", "أبي", "أبا")}
+
+
+_GLUE = {norm(x) for x in ("و", "ح", "معا", "جميعا", "بإسناده", "بإسناد", "الكافي", "التهذيب", "الفقيه", "رقم")}
+_TELLS = {norm(x) for x in ("حدثنا", "حدثني", "أخبرنا", "أخبرني", "أنبأنا", "سمعت", "ثنا", "عن", "قال")}
+
+
+def _unread_name(e: dict) -> Optional[str]:
+    """A name no database holds («أحمد بن محمد ابن موسى الهاشمي»), after a word of telling: an open place, when the isnad goes on with known men after it."""
+    if e["kind"] != "name" or e.get("alts") or not e.get("term"):
+        return None
+    toks = norm(e["name"]).split()
+    if any(t in _GLUE or t[:1] in "وف" and t[1:] in _TELLS for t in toks):
+        return None                                                    # «سفيان وأخبرنا محمد بن المثنى»: two men in one
+    return " ".join(toks) if 2 <= len(toks) <= 9 and _LOOKS_LIKE_A_NAME & set(toks) and not not_a_narrator(e["name"]) and not ASK_WORDS & set(toks) else None
+
+
+def _stands(toks: List[str], words: str, at: int) -> Optional[Tuple[int, int]]:
+    """Where the words stand in the text, from word ``at`` on."""
+    w = norm(words or "").split()
+    return next(((x, x + len(w)) for x in range(at, len(toks) - len(w) + 1) if toks[x:x + len(w)] == w), None) if w else None
+
+
 def _with_skipped(ch: dict, rec: dict) -> dict:
     """hadith.ai's chain with the names its tags left out: it often tags no Imam, at the isnad's end («… عن معاوية بن عمار» | «عن أبي عبد الله عليه السلام
     قال كان علي بن الحسين») and inside it («السكوني عن [جعفر] عن أبيه»). Our own reading of the same isnad (``sanad_parse.parse``) is laid beside the chain; a name
-    is put in only where both read the same names on its two sides (or on the last side), so a place hadith.ai wrote otherwise («أبيه» as the father's name) is never doubled."""
+    is put in only where both read the same names on its two sides (or on the last side), so a place hadith.ai wrote otherwise («أبيه» as the father's name) is never doubled.
+    A name of the chain our reading does not have («بإسناده إلى جابر عن أبي جعفر عن أبيه») is found by where its words stand in the isnad. A man no database holds
+    does not end the reading: he is an open place, as long as known men follow."""
     p = [e for e in sanad_parse.parse(rec.get("sanad") or "")["elems"]]
     own = [(x, names.written_key(e["name"] or "")) for x, e in enumerate(ch["elems"]) if e.get("role") != "collector" and not e.get("in_text") and not e.get("opening")]
     if not p or not own:
@@ -485,22 +512,55 @@ def _with_skipped(ch: dict, rec: dict) -> dict:
         j = next((j for j in range(at, len(ks)) if same(ks[j], k)), None) if j is None else j
         if j is not None:
             hit[n], at = j, j + 1
+    span = {n: (j, j + 1) for n, j in hit.items()}                     # own place -> (the first element of ours that is not before it, the first that is after it)
+    if len(hit) < len(own):
+        toks = norm(rec.get("sanad") or "").split()
+        at, stands = 0, []
+        for e in p:
+            stands.append(_stands(toks, e["raw"], at))
+            at = stands[-1][1] if stands[-1] else at
+        at = 0
+        for n, (x, _) in enumerate(own):
+            here = _stands(toks, ch["elems"][x]["name"], at)
+            if n in hit and stands[hit[n]] and not (here and stands[hit[n]][0] <= here[0] < stands[hit[n]][1]):
+                here = stands[hit[n]]
+            if here is None:
+                continue
+            at = here[1]
+            if n not in hit and None not in stands:
+                lo, hi = next((j for j, q in enumerate(stands) if q[1] > here[0]), len(p)), next((j for j, q in enumerate(stands) if q[0] >= here[1]), len(p))
+                if all((hit[m] <= lo) if m < n else (hit[m] >= hi) for m in hit):
+                    span[n] = (lo, hi)
     later = {names.written_key(e["name"] or "") for e in ch["elems"] if e.get("in_text") or e.get("opening")}
     put: List[Tuple[int, dict]] = []                                   # (stands after this element of the chain, the new place)
-    for n in hit:
-        end = hit.get(n + 1, len(p) if n == len(own) - 1 else None)
+    for n in sorted(span):
+        end = span[n + 1][0] if n + 1 in span else len(p) if n == len(own) - 1 else None
         if end is None:
             continue
-        for j in range(hit[n] + 1, end):
+        got_here, sure = [], 0
+        for j in range(span[n][1], end):
             words = set(norm(f"{p[j].get('term') or ''} {p[j]['raw']}").split())
             got = _skipped_name(p[j]) if not words & _SKIP_STOP else None
+            unread = _unread_name(p[j]) if got is None and not words & _SKIP_STOP else None
+            if unread and j < 100:
+                got_here.append((own[n][0], _elem(SKIP_BASE + j, unread, p[j].get("term"), "name", raw=unread, skipped=True)))
+                continue
             if got is None:
                 if end == len(p) and n == len(own) - 1 and p[j]["kind"] != "gap":
                     break                                              # after a word we do not know, the end of the isnad is no isnad any more
                 continue
             if names.written_key(got[0]) in later or j >= 100:                          # (400–499: the places the site takes from the hadith before)
                 continue
-            put.append((own[n][0], _elem(SKIP_BASE + j, got[0], p[j].get("term"), got[1], imam_hint=got[2], raw=got[0], skipped=True)))
+            got_here.append((own[n][0], _elem(SKIP_BASE + j, got[0], p[j].get("term"), got[1], imam_hint=got[2], raw=got[0], skipped=True)))
+            sure = len(got_here)
+        got_here = got_here[:sure]                                     # (men nobody knows at the end: we cannot say that they are men)
+        if n not in hit or n + 1 < len(own) and n + 1 not in hit or any(not names.is_written(names.written_key(x["name"])) for _, x in got_here):
+            again = next((q for q, (_, x) in enumerate(got_here) if x["kind"] == "name" and any(names.written_key(x["name"]) == k for _, k in own)), None)
+            if again is not None:                                      # a man of the chain once more: another isnad begins, or the order is not the text's
+                got_here = got_here[:again] if n == len(own) - 1 else []
+                while got_here and not names.is_written(names.written_key(got_here[-1][1]["name"])) and got_here[-1][1]["kind"] == "name":
+                    got_here.pop()
+        put += got_here
         if hit.get(n + 1) is not None and any(x == own[n][0] for x, _ in put):
             ch["elems"][own[n + 1][0]]["term"] = p[hit[n + 1]].get("term")      # its words held the name that has its own place now
     if hit.get(0) and ch["elems"][own[0][0]]["kind"] == "relative":       # «بإسناده عن جعفر بن محمد عن أبيه»: the chain cannot begin with somebody's father
@@ -1285,6 +1345,7 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
                 if got and (not e.get("amb") or got["id"] in e["amb"]):
                     e["auto"] = got
                     n_auto += 1
+    n_auto += _kunya_father(rows, trad)
     n_auto += _pattern_rules(rows, trad)                       # the recurrent shapes the names left open
     n_auto += _manual_names(rows, late=True)                    # a book's habit for a frequent bare name, where the chains with ids said nothing
     _cited_sources(rows, trad)
@@ -2299,6 +2360,50 @@ def _term_imam(term: Optional[str]) -> Optional[str]:
         if pid:
             return pid
     return None
+
+
+KUNYA_FATHER = {names.written_key(k): v for k, v in {"أبو عبد الله": "sadiq", "أبو جعفر": "baqir", "جعفر": "sadiq", "جعفر بن محمد": "sadiq", "موسى بن جعفر": "kazim", "علي بن موسى": "rida"}.items()}
+AUTO_SRC_FA["imam_kunya_father"] = "«أبو عبد الله»، «أبو جعفر»، «جعفر بن محمد»، «موسى بن جعفر» یا «علي بن موسى» که پس از او «عن أبيه» / «عن آبائه» آمده، در سند شیعی: همان امام (در سندهای نور ۵۵۰۶ از ۵۵۰۷)"
+
+
+def _kunya_father(rows, trad: Dict[str, str]) -> int:
+    """«جابر عن أبي جعفر عن أبيه عن جده», «عن أبي عبد الله عن أبيه»: a kunya before a relative of his in a Shia chain is al-Baqir / al-Sadiq, whoever else the names
+    around him suggest (Noor's own links: 1,247 of 1,247 and 45 of 46; «جعفر [بن محمد]» 4,146 of 4,146, the other two
+    68 of 68). «أبو جعفر» before «أبيه» and then a named man is 4 of 7, and one whose hearer is
+    known to hear al-Jawad more often stays with the other rules."""
+    n = 0
+    for ch, rec, places, ks in rows:
+        if (trad.get(ch["wid"]) or ch.get("tradition") or "shia") == "sunni":
+            continue
+        for k, e in zip(ks, places):                                   # «جده علي بن الحسين» read as his father by a copy whose places stand otherwise
+            a = e.get("auto")
+            if a and k in IMAM_LINEAGE and a["id"] in _INFALLIBLE_PIDS and a["id"] != IMAM_LINEAGE[k] and e["kind"] == "name" and not e.get("exact"):
+                e["auto"] = dict(id=IMAM_LINEAGE[k], rule="imam_lineage", n=1, tot=1, src="table", prec=0.99)
+        for i, e in enumerate(places[:-1]):
+            key = KUNYA_FATHER.get(ks[i])
+            nxt = places[i + 1]
+            if not key or e["kind"] != "name" or e.get("exact") or e.get("frag") or nxt["kind"] != "relative":
+                continue
+            a = e.get("auto")
+            if a and (a["id"] in _INFALLIBLE_PIDS or a.get("src") in ("manual", "gpt_research", "site")):
+                continue
+            fore = norm(nxt["name"]) in ("ابایه", "ابائه")
+            if not fore and RELATION.get(nxt["name"]) not in ("father", "grandfather"):
+                continue
+            if key == "baqir" and not fore:
+                then = places[i + 2] if i + 2 < len(places) else None
+                if then is not None and then["kind"] != "relative":
+                    continue
+            prev = _vouch(places[i - 1]) if i else None
+            pid = _NOOR_OF_KEY[key]
+            if a and i + 2 < len(places) and places[i + 2]["kind"] == "name" and ks[i + 2] not in IMAM_LINEAGE and ks[i + 2] != "علي" and not places[i + 2].get("imam_hint"):
+                continue                                               # (another man of the name and his father, who hears from a third: «جعفر بن محمد [بن مسعود] عن أبيه عن …»)
+            if key == "baqir" and prev and neighbours.pairs(_NOOR_OF_KEY["jawad"], prev, None) > neighbours.pairs(pid, prev, None):
+                continue
+            e["auto"] = dict(id=pid, rule="imam_kunya_father", n=1, tot=1, src="imam_kunya_father", prec=0.99)
+            e.pop("sugg", None)
+            n += 1
+    return n
 
 
 def _pattern_rules(rows, trad: Dict[str, str]) -> int:

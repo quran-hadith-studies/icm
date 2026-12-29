@@ -455,7 +455,7 @@ BY_HAND = {"gpt_research", "manual", "manual_place", "site_tag", "text_twin", "g
 from ..text import norm  # noqa: E402
 
 
-def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tuple]) -> bool:
+def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tuple], rebuilt: Optional[str] = None) -> bool:
     """Whether the answer ``new`` = (name, kind, pid, tier, rule) of a place takes the place of ``old`` in ``merge_skipped``. ``before`` / ``after``: the rebuilt
     places beside it as (i, kind, pid, tier). Only what the restored neighbour itself explains: an Imam's father and grandfather (the table of Imams), a relative counted
     from the wrong man until now, a name read by the neighbour it did not have. Whatever else a rebuild of a part changes is chance (it sees other neighbours)."""
@@ -466,17 +466,23 @@ def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tupl
         return False
     if new[1] == "relative":
         key = {v: k for k, v in identity._NOOR_OF_KEY.items()}
-        k = key.get(before[2]) if before and before[3] in sure else None
+        k = key.get(before[2]) if before and (before[3] in sure or old[3] != "auto") else None      # (an Imam who is only likely: his father is, too, and likelier than the last man's)
         rel = identity.RELATION.get(new[0])
         if k and rel in ("father", "grandfather"):
             f = identity.FATHER.get(k)
             f = identity.FATHER.get(f) if rel == "grandfather" and before[1] != "relative" else f
             return bool(f) and new[2] == identity._NOOR_OF_KEY.get(f)
-        return fresh(before) and old[4] == "father_of_prev" and new[2] != old[2]
+        if rebuilt is not None and (before is None or before[2] != rebuilt):
+            return False                                               # read by a man who does not stay there
+        return fresh(before) and old[4] == "father_of_prev" and new[2] != old[2] and (new[3] == "auto" or old[3] != "auto")
     if old[3] == "none":
         return bool(new[2]) and new[4] != "alike_one_side"             # (one side alike is half right when read)
     if old[3] == "frag":
         return old[4] == "work" and new[3] == "auto"
+    if old[4] not in BY_HAND and (new[4] == "imam_kunya_father" or new[4] == "imam_lineage" and old[2] in identity._INFALLIBLE_PIDS):
+        return True
+    if new[2] == identity._NOOR_OF_KEY["ali"] and after and after[1] == "relative":
+        return False                                                   # («علي عن أبيه عن السراد»: علي بن إبراهيم)
     if new[3] != "auto" or new[4] not in NEXT_TO_NEW or old[4] in BY_HAND:
         return False
     imams = identity._INFALLIBLE_PIDS
@@ -508,11 +514,16 @@ def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
                 continue
             side = lambda x: (x[2], x[6], x[11], x[12])
             put = []
+
+            def stays(j):
+                """The place before, as it will stand in the table; a relative is read by it. None when it does not take the man the new reading had there."""
+                b = side(put[-1]) if put else None
+                return b if b and rows[j][6] == "relative" or j and b and b[2] == rows[j - 1][11] else None
             for j, r in enumerate(rows):
                 o = old.get(r[2])
                 if o is None:
                     beside = [x for x in rows[max(0, j - 1):j + 2] if x is not r]
-                    if r[12] == "frag" or norm(r[7] or "") in identity._NOBODY or r[11] and any(x[11] == r[11] and not (identity.SKIP_BASE <= x[2] < r[2]) for x in beside):
+                    if r[12] == "frag" or r[6] != "relative" and norm(r[7] or "") in identity._NOBODY or r[11] and any(x[11] == r[11] and not (identity.SKIP_BASE <= x[2] < r[2]) for x in beside):
                         count("not put in: wording, or the man beside it once more")
                         continue
                     if identity.SKIP_BASE <= r[2] < identity.SKIP_BASE + 100 and "skipped" not in (r[17] or ""):
@@ -521,7 +532,7 @@ def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
                     put.append(r)
                     continue
                 pick = lambda x: (x[7], x[6], x[11], x[12], x[13])
-                if (o[11], o[12]) != (r[11], r[12]) and better(pick(o), pick(r), side(rows[j - 1]) if j else None, side(rows[j + 1]) if j + 1 < len(rows) else None):
+                if (o[11], o[12]) != (r[11], r[12]) and better(pick(o), pick(r), stays(j), side(rows[j + 1]) if j + 1 < len(rows) else None, rows[j - 1][11] if j else None):
                     count("open answered" if o[12] == "none" else "surer" if o[11] == r[11] else "corrected")
                     c.execute("insert into chain_narrator_before57 values (" + ",".join("?" * 19) + ")", o)
                     if r[6] == "relative" and r[12] == "suggested" and rows[j - 1][12] in ("exact", "auto") and rows[j - 1][11] in identity._INFALLIBLE_PIDS:
