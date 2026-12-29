@@ -102,6 +102,18 @@
    "rel": "grandfather",
    "id": "kg:5366",
    "why": "الحجاج بن أبي منيع عن جده عبيد الله بن أبي زياد الرصافي"
+  },
+  {
+   "of": "kg:4312",
+   "rel": "father",
+   "id": "kg:1598",
+   "why": "«عبد الرحمن بن القاسم عن أبيه»: القاسم بن محمد بن أبي بكر, the jurist of Medina (Malik, al-Bukhari, passim); the KG also has a bare «قاسم بن محمد» (kg:1597)"
+  },
+  {
+   "of": "kg:1113",
+   "rel": "father",
+   "id": "kg:5899",
+   "why": "محمد بن عمر بن أبي سلمة بن عبد الأسد: the son of the Prophet's stepson عمر بن أبي سلمة (kg:5899), not of عمر بن أبي سلمة بن عبد الرحمن"
   }
  ]
 }

@@ -117,7 +117,28 @@ def father_candidates(pid: str, limit: int = 400) -> List[Tuple[str, int]]:
         tk = tokens(k)
         if tk and tk[0] == f:
             out.append((k, n))
-    return out
+    fits = [x for x in out if x[1] >= 2 and _same_line(pid, x[0])]
+    return fits or out
+
+
+def _line(pid: str) -> Tuple[str, ...]:
+    """The names of a person's line, his own first: («احمد», «محمد», «عيسي»). A kunya and «عبد …» are kept whole, the article is left off."""
+    out, cur = [], []
+    for t in tokens(pid) + ("بن",):
+        if t in ("بن", "ابن"):
+            if cur:
+                out.append(" ".join(cur[:2]) if cur[0] in ("ابو", "ابي", "عبد") else cur[0])
+            cur = []
+        else:
+            cur.append(t[2:] if t.startswith("ال") and len(t) > 4 else t)
+    return tuple(out)
+
+
+def _same_line(son: str, father: str) -> bool:
+    """Is the father's own father the son's grandfather? («أبو سلمة بن عبد الرحمن بن عوف»: of his teachers عبد الرحمن بن عوف, not عبد الرحمن بن
+    صخر, that is Abu Hurayra, from whom he reports a hundred times more)"""
+    a, b = _line(son), _line(father)
+    return len(a) > 2 and len(b) > 1 and a[1] == b[0] and a[2] in b[1:]
 
 
 def father_rule(pid: str) -> Tuple[Optional[dict], Optional[dict]]:

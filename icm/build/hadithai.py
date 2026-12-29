@@ -67,13 +67,14 @@ def _row(r: dict) -> dict:
     text = r.get("text") or ""
     cut = len(r.get("clean_sanad") or "") if (r.get("clean_sanad") and text.startswith(r["clean_sanad"])) else 0   # where the matn starts
     isnad_end = r.get("isnad_end") or 0          # the opening isnad (may cover a record that stays its own matn)
+    one = lambda v: "، ".join(map(str, v)) if isinstance(v, list) else v           # (the Mahdawi collection lists its speakers)
     segs = []
     for s in r.get("segments_v2") or []:
         if "Isnad" in (s.get("types") or []) or s.get("end", 0) <= cut:
             continue
         t = norm(text[max(s["start"], cut):s["end"]])
         if t:
-            segs.append(dict(t=t, ty=s.get("types") or [], o=s.get("owner"), oc=s.get("owner_canonical"), q=s.get("seg_qael")))
+            segs.append(dict(t=t, ty=s.get("types") or [], o=one(s.get("owner")), oc=one(s.get("owner_canonical")), q=one(s.get("seg_qael"))))
     chain = []
     cut = isnad_end
     if cut:
@@ -88,7 +89,7 @@ def _row(r: dict) -> dict:
             at = b
     if not chain and r.get("isnad_owner"):          # no Narrator tags (sunnah.com): the isnad segment's owner list
         chain = [dict(name=x, term="", tag="Narrator") for x in r["isnad_owner"]]
-    return dict(segs=segs, chain=chain, speaker=r.get("speaker"))
+    return dict(segs=segs, chain=chain, speaker=one(r.get("speaker")))
 
 
 def _mentions(hid: int, chain) -> list:
@@ -212,6 +213,7 @@ def run(dst: str = None, log=print) -> None:
                              primary key (hid, i)) without rowid;
         create table speaker(hid integer, i integer, owner text, canonical text, category text, n_segs integer,
                              primary key (hid, i)) without rowid;
+        create table stated(hid integer primary key, name text);        -- Dorar's «الراوي», the narrator the site states beside a hadith without an isnad (icm.rawi)
     """)
     t0, n, books = time.time(), 0, 0
     for mp in sorted(glob.glob(os.path.join(config.HUB_BOOKS, "*", "meta.json"))):
@@ -220,7 +222,7 @@ def run(dst: str = None, log=print) -> None:
             continue
         books += 1
         c.execute("insert into book values (?,?,?)", (books, m.get("slug"), m.get("book_name") or m.get("title_ar") or m.get("slug")))
-        rows, hads, ments, spk = [], [], [], []
+        rows, hads, ments, spk, said = [], [], [], [], []
         for line in open(os.path.join(os.path.dirname(mp), "hadiths.jsonl"), encoding="utf-8"):
             if not line.strip():
                 continue
@@ -230,10 +232,13 @@ def run(dst: str = None, log=print) -> None:
             hads.append((hid, r.get("source"), books))
             ments += _mentions(hid, d["chain"])
             spk += _speakers(hid, d["segs"])
+            if r.get("rawi"):
+                said.append((hid, r["rawi"]))
         c.executemany("insert or replace into seg values (?,?,?)", rows)
         c.executemany("insert or replace into hadith values (?,?,?)", hads)
         c.executemany("insert or replace into mention(hid, i, name, nkey, pk, nk, term, tag) values (?,?,?,?,?,?,?,?)", ments)
         c.executemany("insert or replace into speaker values (?,?,?,?,?,?)", spk)
+        c.executemany("insert or replace into stated values (?,?)", said)
         n += len(rows)
     c.commit()
     log(f"{n} hadiths from {books} api.hadith.ai books ({time.time() - t0:.0f}s)")

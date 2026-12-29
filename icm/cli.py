@@ -14,6 +14,10 @@
   build names                    names.sqlite: which person a written name is, in which company (Noor slots + the KG's tagged isnads; needs KG_SRC)
   build corpus-ctx               corpus_ctx.sqlite: which person a written name is beside the same settled neighbours over v02's table (a minute; run after chain-narrators)
   build chain-narrators          the table chain_narrator in v02's hadith.sqlite: who every place of every isnad is (exact / auto / suggested), hours
+  build same-man                 data/same_man.json: which KG record and which Noor record are one man, by the copies of hadiths (before sister-tags)
+  build refused-names            data/refused_names.json: persons a written name does not name, by the sources' own links (after chain-narrators)
+  build fathers                  data/fathers.json: whose son is whose father, by the sources' own links of «أبيه» (after chain-narrators)
+  build copies                   narrators for the hadiths that name none, from their copies in other books or from what stands around them (last of all)
   build sister-tags              data/sister_tags.json: what a hadith's other copies say about its open and suggested names (a minute; after chain-narrators, before the next one)
   build open-names               the names the table left open, as CSV lists for a rijal expert (candidates, books, the whole hadith; run after chain-narrators)
   build gpt-research --tsv F     data/gpt_research.json + table chain_narrator_research: the open places a researcher read in ChatGPT (run before chain-narrators)
@@ -76,7 +80,7 @@ def main(argv=None) -> int:
     sub.add_parser("eval")
     sub.add_parser("app", add_help=False)           # own parser in icm.app
     hp = sub.add_parser("helper", add_help=False)   # own parser in icm.helper
-    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
+    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
     b.add_argument("--model", default="BAAI/bge-m3", help="build vec: the embedding model (Hugging Face name)")
     b.add_argument("--limit", type=int, help="build lex / vec: only the first N rows of each corpus (a trial)")
     b.add_argument("--out", help="build lex / vec / parts: another output path")
@@ -141,6 +145,18 @@ def main(argv=None) -> int:
             from .build import chain_narrators
             print(chain_narrators.run())
             return 0
+        if a.what == "same-man":
+            from .build import same_man
+            same_man.run()
+        if a.what == "refused-names":
+            from .build import refused_names
+            refused_names.run()
+        if a.what == "fathers":
+            from .build import fathers
+            fathers.run()
+        if a.what == "copies":
+            from .build import copies
+            copies.run()
         if a.what == "sister-tags":
             from .build import sister_tags
             sister_tags.run()

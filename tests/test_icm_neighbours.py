@@ -88,7 +88,7 @@ def _restore(d, old):
     shutil.rmtree(d, ignore_errors=True)
 
 
-def test_the_father_is_the_person_with_the_fathers_name_who_is_most_often_next_to_the_narrator():
+def test_the_father_is_the_person_with_the_fathers_name_who_is_most_often_next_to_the_narrator(monkeypatch):
     d, old = _with_narrators([(2, 1, 10), (3, 1, 2), (4, 1, 50)])           # (4 is next to him too, but his name is not the father's)
     try:
         assert neighbours.father_token("noor:1") == "يعقوب"
@@ -98,6 +98,8 @@ def test_the_father_is_the_person_with_the_fathers_name_who_is_most_often_next_t
         _restore(d, old)
     d, old = _with_narrators([(2, 1, 10), (3, 1, 6)])                         # a lead, but not a clear one: only a suggestion
     try:
+        assert neighbours.father_rule("noor:1")[0]["id"] == "noor:2"          # (his own father is the son's grandfather: that settles it)
+        monkeypatch.setattr(neighbours, "_same_line", lambda a, b: False)
         link, hint = neighbours.father_rule("noor:1")
         assert link is None and hint["id"] == "noor:2" and hint["prec"] < neighbours.REL_PREC
     finally:
@@ -132,7 +134,7 @@ def _chain_with_father():
                        dict(_el(2, "ابیه", None, kind="relative"), name="ابیه")])
 
 
-def test_the_father_of_a_known_narrator_is_an_automatic_link_and_a_weak_lead_a_suggestion():
+def test_the_father_of_a_known_narrator_is_an_automatic_link_and_a_weak_lead_a_suggestion(monkeypatch):
     d, old = _with_narrators([(2, 1, 10), (3, 1, 2)])
     label, ni = identity._label, identity.noor_index
     identity._label = lambda i: i
@@ -145,6 +147,7 @@ def test_the_father_of_a_known_narrator_is_an_automatic_link_and_a_weak_lead_a_s
         assert e["cands"][0]["id"] == "noor:2" and e["cands"][0]["tier"] == "auto" and "sugg" not in e
         _restore(d, old)
         d, old = _with_narrators([(2, 1, 10), (3, 1, 6)])
+        monkeypatch.setattr(neighbours, "_same_line", lambda a, b: False)
         ch = [_chain_with_father()]
         identity.auto_links(ch, {"w:1": "shia"}, [dict(wid="w:1", corpus="x")], twins=False)
         e = ch[0]["elems"][2]
@@ -1065,3 +1068,15 @@ def test_every_settled_place_of_the_table_keeps_the_process_that_settled_it(monk
     kinds = dict(db.execute("select kind, count(*) from chain_narrator_added group by 1"))
     assert kinds["person_made_by_rule"] > 1000 and kinds["name_read_by_hand"] > 1000 and kinds["author_read_by_hand"] and kinds["person_added_by_hand"]
     assert db.execute("select count(*) from chain_narrator_added where kind='name_read_by_hand' and detail like '%note%'").fetchone()[0] > 1000
+
+
+def test_the_father_who_fits_the_line_goes_before_the_teacher_with_his_first_name(monkeypatch):
+    from icm import neighbours as N
+    names = {"kg:1": "عبد الله بن عبد الرحمن بن عوف بن عبد عوف", "kg:2": "عبد الرحمن بن صخر", "kg:3": "عبد الرحمن بن عوف بن عبد عوف", "kg:4": "سعد بن مالك"}
+    monkeypatch.setattr(N, "tokens", lambda p: tuple(names.get(p, "").split()))
+    monkeypatch.setattr(N, "father_token", lambda p: "عبد")
+    monkeypatch.setattr(N, "around", lambda p: ({"kg:2": 900, "kg:3": 12, "kg:4": 50}, {}))
+    link, hint = N.father_rule("kg:1")
+    assert link["id"] == "kg:3" and hint is None                 # not Abu Hurayra
+    monkeypatch.setattr(N, "around", lambda p: ({"kg:2": 900, "kg:4": 50}, {}))
+    assert N.father_rule("kg:1")[0]["id"] == "kg:2"              # nobody fits: as before

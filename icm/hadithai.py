@@ -71,6 +71,18 @@ def mentions(hid: int) -> dict:
     return {r[0]: dict(name=r[1], ravi_id=r[2], link=r[3], slot_pos=r[4], sugg_ravi=r[5], sugg=r[6], sugg_n=r[7]) for r in rows}
 
 
+def stated(hid: int) -> Optional[str]:
+    """The narrator the source states beside the hadith (Dorar's «الراوي»), as it writes him (``icm.rawi``)."""
+    c = _conn()
+    if c is None or int(hid) >= config.NOOR_OFFSET:
+        return None
+    try:
+        r = c.execute("select name from stated where hid=?", (int(hid),)).fetchone()
+    except sqlite3.OperationalError:                   # a hadithai.sqlite built before the table
+        return None
+    return r[0] if r else None
+
+
 def parts(hid: int, toks: Sequence[str]) -> Optional[Tuple[List[Tuple[int, int]], List[Optional[str]]]]:
     """The matn's hadith.ai segments as [start, end) spans of ``toks`` that cover it, and each one's speaker."""
     r = row(hid)

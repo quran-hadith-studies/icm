@@ -18,6 +18,7 @@ from .. import config
 
 def run(dst: str = config.BOOKS_META) -> None:
     out = {}
+    hand = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "book_authors.json"), encoding="utf-8"))
     for p in sorted(glob.glob(os.path.join(config.HUB_BOOKS, "*", "meta.json"))):
         m = json.load(open(p, encoding="utf-8"))
         code = m.get("slug") or os.path.basename(os.path.dirname(p))
@@ -30,6 +31,8 @@ def run(dst: str = config.BOOKS_META) -> None:
             "source": (m.get("source") or {}).get("site") or m.get("source_site"),
             "part": m.get("part_number"),
         }
+        if code in hand:                                         # the catalogue names nobody, or no year («صحيح البخاري» of sunnah.com)
+            rec.update(hand[code])
         out[code] = rec
         if code.startswith("afreshte"):
             out["angel" + code[len("afreshte"):]] = rec

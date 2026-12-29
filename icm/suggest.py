@@ -28,7 +28,7 @@ from .graph import known_deaths
 from .sanad_parse import _strip_honorific, not_a_name, strip_nonname
 from .text import norm
 
-REASON_FA = dict(prophet="آغاز سخن پیامبر", gap="نشانه‌ی سندِ کوتاه‌شده", connective="واژه‌ی سند")
+REASON_FA = dict(prophet="آغاز سخن پیامبر", gap="نشانه‌ی سندِ کوتاه‌شده", connective="واژه‌ی سند", relative="واژه‌ی خویشاوندی («أبيه»، «جده»)")
 CONF_FA = dict(high="زیاد", medium="متوسط", low="کم")
 
 

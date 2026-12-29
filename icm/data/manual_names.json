@@ -8044,6 +8044,63 @@
 "الحسن بن ميمون"
 ],
 "why": "سند الكافي: عبد الرزاق بن مهران عن الحسين بن ميمون عن محمد بن سالم عن أبي جعفر (شخص ويكي)"
+},
+{
+"name": "ابو عبد الرحمن السلمي",
+"id": "kg:27743",
+"books": [
+"rezwan28560",
+"sunnah-AH05U-58-BYH-H-011",
+"rezwan28620",
+"rezwan28140",
+"rezwan28590",
+"rezwan28580",
+"rezwan28130",
+"rezwan28240",
+"dorar-AH05U-58-BYH-H-008",
+"rezwan32260",
+"rezwan30540",
+"hadithai-075",
+"angel01485",
+"rezwan27720"
+],
+"first": true,
+"why": "شيخ البيهقي والحسكاني والقشيري: محمد بن الحسين بن موسى السلمي (ت 412)، يروي عن الكارزي والأصم والدارقطني؛ لا التابعي عبد الله بن حبيب (2026-12-29)"
+},
+{
+"name": "حميد",
+"id": "kg:2549",
+"books": [
+"rezwan13780"
+],
+"first": true,
+"why": "راوي كتاب الأموال هو مؤلفه حميد بن مخلد ابن زنجويه (ت 251)، يروي عن النضر بن شميل ومحمد بن يوسف وأبي نعيم؛ لا حميد الطويل (2026-12-29)"
+},
+{
+"name": "ابو بكر بن خلاد",
+"id": "kg:6949",
+"books": [
+"rezwan12790",
+"rezwan13070",
+"rezwan14550",
+"rezwan14810",
+"rezwan14920",
+"rezwan15260",
+"rezwan16170",
+"rezwan16190",
+"rezwan16250",
+"rezwan16690",
+"rezwan18030",
+"rezwan18810",
+"rezwan20100",
+"sunnah-AH03U-61-MSL-H-002",
+"sunnah-AH03U-73-IMJ-H-001",
+"sunnah-AH03U-75-ABD-H-006",
+"sunnah-AH04U-03-NSI-H-003",
+"sunnah-AH04U-03-NSI-H-004",
+"sunnah-AH04U-54-IHB-H-005"
+],
+"why": "في كتب القرن الثالث: محمد بن خلاد الباهلي شيخ مسلم وابن ماجه (ت 240)؛ شيخ أبي نعيم أحمد بن يوسف بن خلاد (ت 359) متأخر عنهم (2026-12-29)"
 }
 ],
 "places_note": "«places»: a written name that means a person only at a place of a book's chains, read by hand on 2026-11-26 from the largest groups of open places (name, book, the names before and after, checked against the persons the settled chains hold between the same neighbours). Fields: name (written key), id, books (left out: any book), first (the chain's first name), prev / next (the written name before / after; \"^\" and \"$\" are the chain's ends), late (read after the chains with ids had their say), why (the book's habit, in Arabic). Rule manual_place, the middle level. They cover the transmitters who open the chains of a book («حدثنا عبد الله» of Ibn Abi al-Dunya's books, «حدثني يحيى عن مالك» of the Muwatta), the chain of the Ja'fariyyat, and the short names of al-Wafi and Bihar al-anwar. A rule may say \"unsure\": true: read last of all, as a suggestion (manual_unsure).",

@@ -95,7 +95,7 @@ def OPEN_WHY(e: dict, cands: list, clean: Optional[str] = None) -> str:
 
 
 # rules that read a written name or a data file only: the neighbours they stood between are no part of their process
-NO_CONTEXT = {"sister", "sister_name", "site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
+NO_CONTEXT = {"sister", "sister_name", "sister_other", "site_tag", "text_twin", "twin_like", "twin", "twin_fuzzy", "manual", "manual_unsure", "author_hand", "author_unsure", "author_again",
               "author_name", "author_words", "author_self", "imam_title", "imam_lineage", "prophet", "school_imam", "new_person", "new_person_low",
               "wide_lead", "wide_lead_weak", "wide_lead_dots", "wide_like", "wide_like_weak", "wide_like_name", "clear_lead", "like_written",
               "cited_name", "cited_source", "term_imam", "worded_imam", "gpt_research", "gpt_cited", "gpt_research_unsure"}
@@ -209,7 +209,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
             if tier == "none" and e.get("hidden") and not names.is_written(names.written_key(e["name"] or "")) and not identity._LOOKS_LIKE_A_NAME & set((e["name"] or "").split()):
                 tier, rule = "frag", "wording"                           # (a scrap between two of Noor's tags: «عمي حماما», «بالمدينة فأرسل إلى»)
-            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped", "reread", "partner", "filled", "recut") if e.get(k)) or None
+            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped", "reread", "partner", "filled", "recut", "stated") if e.get(k)) or None
             k = names.written_key(clean or "")
             how = _how(e, role, ch.get("source"), tier, rule, k, _beside(ch["elems"], seq) if tier in ("auto", "suggested") else (None, None), c0)
             out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, k,
@@ -223,8 +223,24 @@ def todo(c: sqlite3.Connection, lo: int = 0, hi: int = 1 << 60) -> List[int]:
     from .. import identity, sanad_parse
     known = lambda n: True
     linked = linked_ids()
-    return [r[0] for r in c.execute("select rowid, length(sanad) > 0, substr(matn, 1, 700), id, book from hadith where rowid between ? and ? order by rowid", (lo, hi))
-            if r[1] or r[3] in linked or sanad_parse.opening(r[2], known) or sanad_parse.isnad_in_text(r[2], known) or sanad_parse.head_source("", r[2], known) or identity._led_chain("", r[2], r[4])]
+    said = stated_ids()
+    out = []
+    for r, isnad, matn, i, book in c.execute("select rowid, length(sanad) > 0, matn, id, book from hadith where rowid between ? and ? order by rowid", (lo, hi)):
+        t = (matn or "")[:700]
+        if isnad or i in linked or sanad_parse.opening(t, known) or sanad_parse.isnad_in_text(t, known) or sanad_parse.head_source("", t, known) or identity._led_chain("", t, book) or i in said or identity._bare("", matn, book):
+            out.append(r)
+    return out
+
+
+def stated_ids() -> set:
+    """The hadiths whose narrator the source states beside them (``icm.rawi``)."""
+    from .. import hadithai, rawi
+    if not hadithai.available():
+        return set()
+    try:
+        return {str(h) for h, n in hadithai._conn().execute("select hid, name from stated") if rawi.men(n)}
+    except sqlite3.OperationalError:
+        return set()
 
 
 def linked_ids() -> set:
@@ -356,6 +372,8 @@ RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل»
              "pnext": "the names model: the written name before a settled person is this person in the databases' tagged chains",
              "forefathers": "«عن آبائه»: the unspecified Imam (the forefathers)", "prophet": "the Prophet, by the words written («رسول الله»)",
              "default": "the best candidate of the name matching, clear enough to be the card's default (a suggestion)",
+             "copies": "the hadith names nobody: the last narrator of its other copies in other books, who agree (icm/build/copies.py); a suggestion",
+             "unnamed_imam": "a saying with «عليه السلام» but no name: the Imam of the whole book, or the one two of heading, section and the hadith before agree on; a suggestion",
              "derived": "a relative («أبيه», «جده») counted from the narrator before, by the Imams' table or the databases' pairs"}
 
 
@@ -424,19 +442,53 @@ def names_key(s: str) -> str:
     return names.written_key(s or "")
 
 
-def merge_part(out: str, dst: Optional[str] = None, log=print) -> dict:
+def merge_part(out: str, dst: Optional[str] = None, log=print, second: bool = False, fresh: Optional[int] = None, correct: bool = False,
+               drop=()) -> dict:
     """The rows of a run over a few hadiths (``--only``) into the table: new places are added, open places get what was found; a place that had
-    an answer keeps it (the slices of a part are not the slices of the whole, so its rules may lean on other neighbours)."""
+    an answer keeps it (the slices of a part are not the slices of the whole, so its rules may lean on other neighbours). ``second``: the run knows more than the
+    one before (new copies, a larger corpus_ctx): a suggestion becomes sure when it is the same person (``raised``); in the hadiths from row ``fresh`` on, which no
+    earlier work depends on, also when it is another one (``changed``), and elsewhere when the rule is one of ``FIRMER``. Else such places are only counted (``other``). ``correct``: the
+    rules that find a wrong person may take the old answer away (``corrects``; also a suggestion at one of the places ``drop`` = (hrow, aid, i) that the run left
+    open); every such place goes into ``corrected.tsv`` beside the part, to be read. A chain whose places are
+    numbered otherwise in the run (the table holds places that were put in later: ``moved``) is left as it is: a number would meet another name, or a man come twice."""
     from .. import STAGE_VERSIONS
     c = sqlite3.connect(dst or config.V02_DB, timeout=600, isolation_level=None)
     c.execute("begin")
-    n = dict(added=0, filled=0, kept=0, bare=0)
+    n = dict(added=0, filled=0, kept=0, bare=0, raised=0, changed=0, other=0)
+    drop, wrong = set(drop), []
+    if correct:
+        from .. import identity
+        n["corrected"] = 0
+        said = {(h, k): p for part in ("other", "over") for h, d in (identity.SISTERS.get(part) or {}).items() for k, p in d.items()}      # whom the copies name
+        his = {r: str(h) for r, h in c.execute("select rowid, id from hadith")} if said else {}
+    asked = {int(x) for x in open(os.path.join(out, "rows.txt")).read().split()} if os.path.exists(os.path.join(out, "rows.txt")) else None
     for f in sorted(x for x in os.listdir(out) if x.startswith("shard") and x.endswith(".sqlite")):
         rows = sqlite3.connect(os.path.join(out, f)).execute("select * from chain_narrator").fetchall()
         empty = bare(rows)
+        moved = _moved(c, rows)
         for r in rows:
-            old = c.execute("select tier from chain_narrator where hrow=? and aid=? and i=?", r[:3]).fetchone()
-            if old and (old[0] != "none" or r[12] == "none") or not old and r[1] in empty:
+            if asked is not None and r[0] not in asked:
+                raise ValueError(f"{f} holds hadith {r[0]}, which rows.txt does not: a directory of an older run")
+            if r[:2] in moved:
+                n["moved"] = n.get("moved", 0) + 1
+                continue
+            old = c.execute("select tier, pid, rule, k from chain_narrator where hrow=? and aid=? and i=?", r[:3]).fetchone()
+            if correct and old and old[1] and (old[1] != r[11] or old[0] != r[12]) and (corrects(old, r, bool(said) and said.get((his.get(r[0]), r[9]), "") == r[11]) or old[0] == "suggested" and r[12] == "none" and r[:3] in drop):
+                wrong.append(r[:3] + (r[9],) + old[:3] + (r[12], r[11], r[13]))
+                c.execute("delete from chain_narrator where hrow=? and aid=? and i=?", r[:3])
+                c.execute("insert into chain_narrator values (" + ",".join("?" * 19) + ")", r)
+                n["corrected"] += 1
+                continue
+            up = second and old and old[0] == "suggested" and r[12] in ("auto", "exact")
+            how = None if not up else "raised" if old[1] == r[11] else "changed" if fresh is not None and r[0] >= fresh or r[13] in FIRMER and old[2] not in BY_HAND and "unsure" not in (old[2] or "") else "other"
+            if how in ("raised", "changed"):
+                c.execute("delete from chain_narrator where hrow=? and aid=? and i=?", r[:3])
+                c.execute("insert into chain_narrator values (" + ",".join("?" * 19) + ")", r)
+                n[how] += 1
+                continue
+            n["other"] += how == "other"
+            told = r[13] == "stated" and old and old[0] in ("suggested", "none", "auto")     # (the source itself says who he is)
+            if old and not told and (old[0] != "none" or r[12] == "none") or not old and r[1] in empty:
                 n["kept" if old else "bare"] += 1
                 continue
             if old:
@@ -448,12 +500,101 @@ def merge_part(out: str, dst: Optional[str] = None, log=print) -> dict:
     c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in dict(
         part=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), identify=STAGE_VERSIONS["identify"], tiers=tiers, rows=sum(tiers.values())).items()])
     c.execute("commit")
+    if correct:
+        with open(os.path.join(out, "corrected.tsv"), "w", encoding="utf-8") as fh:
+            fh.write("hrow\taid\ti\tname\told_tier\told_person\told_rule\ttier\tperson\trule\n")
+            fh.writelines("\t".join("" if x is None else str(x) for x in w) + "\n" for w in wrong)
     log(n)
     return dict(n, tiers=tiers)
 
 
+def _moved(c: sqlite3.Connection, rows: list) -> set:
+    """The chains (hrow, aid) the table has with other names at the numbers of ``rows``, or with one of the new places already under another number."""
+    new: Dict[tuple, dict] = {}
+    for r in rows:
+        new.setdefault(r[:2], {})[r[2]] = (r[9], r[11])
+    out = set()
+    hs = sorted({h for h, _ in new})
+    for b in range(0, len(hs), 500):
+        have: Dict[tuple, dict] = {}
+        for h, a, i, k, pid in c.execute(f"select hrow, aid, i, k, pid from chain_narrator where hrow in ({','.join(map(str, hs[b:b + 500]))})"):
+            if (h, a) in new:
+                have.setdefault((h, a), {})[i] = (k, pid)
+        for key, old in have.items():
+            now = new[key]
+            if any(i in now and (now[i][0] or "") != (k or "") for i, (k, _) in old.items()):
+                out.add(key)
+                continue
+            names_, men = {k for k, _ in old.values() if k}, {p for _, p in old.values() if p}
+            if any(i not in old and (k in names_ or p in men) for i, (k, p) in now.items()):
+                out.add(key)
+    return out
+
+
+# the rules whose sure answer is better than an earlier suggestion of another man (24 read; ``twin_fuzzy`` is not: «ابن وهب» became أبو وهب)
+FIRMER = {"twin", "clear_lead", "alike_both", "wide_lead", "wide_like", "new_person"}
+
+
+def corrects(old: tuple, new: tuple, copies: bool = False) -> bool:
+    """May the new answer take the place of ``old`` = (tier, person, rule, key)? Never of a source's own link or a reader's word. Yes for a hand entry; for the
+    man of the copies the sources linked (rule ``sister_other``, or any rule when it is he: ``copies``); for a person the written name does not name (``identity.REFUSED``), whatever is said now; and for the father the
+    sources' links or the son's line give."""
+    from .. import identity
+    tier, pid, rule, k = old
+    if tier == "exact" or rule in BY_HAND or rule in SAID:
+        return False
+    if copies or new[13] in ("sister_other", "manual", "manual_place") or pid in (identity.REFUSED.get(k) or {}):
+        return True
+    return rule in identity._FATHER_COUNTED and bool(new[11]) and new[11] != pid and new[13] in ("father_known", "father_of_prev", "father_by_line")
+
+
+def order_stated(c: sqlite3.Connection, log=print) -> dict:
+    """``seq`` of the narrators a source states beside a hadith whose text names others: before the man he tells it to, behind the man he has it from. By the
+    isnads of the whole table (who stands right before whom), else by how often each is an isnad's last man; else last."""
+    hs = [r[0] for r in c.execute("select distinct hrow from chain_narrator where i >= 400 and i < 490 and flag like '%stated%'")]
+    c.execute("create temp table if not exists ost(p text primary key)")
+    c.execute("delete from ost")
+    ch: Dict[tuple, list] = {}
+    for b in range(0, len(hs), 500):
+        for r in c.execute(f"select hrow, aid, i, seq, pid, flag, tier from chain_narrator where hrow in ({','.join(map(str, hs[b:b + 500]))}) order by hrow, aid, seq"):
+            ch.setdefault(r[:2], []).append(r[2:])
+    ps = {r[2] for v in ch.values() for r in v if r[2] and r[0]}
+    c.executemany("insert or ignore into ost values (?)", [(p,) for p in ps])
+    pair: Dict[tuple, int] = {}
+    last: Dict[str, List[int]] = {p: [0, 0] for p in ps}
+    prev = None
+    for r in c.execute("select hrow, aid, seq, pid from chain_narrator where i > 0 and i < 300 and tier in ('exact', 'auto') order by hrow, aid, seq"):
+        if prev is not None:
+            if prev[3] in ps:
+                last[prev[3]][1] += 1
+                if prev[:2] != r[:2]:
+                    last[prev[3]][0] += 1
+                elif r[3] in ps and r[2] == prev[2] + 1:
+                    pair[prev[3], r[3]] = pair.get((prev[3], r[3]), 0) + 1
+        prev = r
+    n = dict(before=0, behind=0)
+    end = lambda p: last[p][0] / last[p][1] if last.get(p, (0, 0))[1] >= 5 else 0.5
+    for (h, a), v in ch.items():
+        mine = [r for r in v if r[0] >= 400 and r[0] < 490 and "stated" in (r[3] or "")]
+        rest = [r for r in v if r not in mine]
+        for s in mine:
+            at = len(rest)
+            for k, r in enumerate(rest):
+                if r[0] == 0 or r[4] == "frag" or not r[2]:
+                    continue
+                f, g = pair.get((s[2], r[2]), 0), pair.get((r[2], s[2]), 0)
+                if f > 2 * g and f > 1 or f == g and end(s[2]) + 0.2 < end(r[2]):
+                    at = k
+                    break
+            rest.insert(at, s)
+            n["before" if at < len(rest) - 1 else "behind"] += 1
+        c.executemany("update chain_narrator set seq=? where hrow=? and aid=? and i=?", [(q, h, a, r[0]) for q, r in enumerate(rest) if q != r[1]])
+    log(n)
+    return n
+
+
 NEXT_TO_NEW = {"ctx3", "family", "next", "prev", "imam_lineage", "imam_title", "father_of_prev"}      # rules that read a name by its neighbours
-SAID = {"book_cited", "abbreviation", "the_sheikh", "relative_by_hand", "cited_book", "cited_collector", "the_sayyid", "own_father_book", "bare_hasan", "father_fits"}               # what the book itself or a reader says a word means: stronger than any neighbour
+SAID = {"book_cited", "abbreviation", "the_sheikh", "relative_by_hand", "cited_book", "cited_collector", "the_sayyid", "own_father_book", "bare_hasan", "father_fits", "stated"}               # what the book itself or a reader says a word means: stronger than any neighbour
 BY_HAND = {"gpt_research", "manual", "manual_place", "site_tag", "text_twin", "gpt_wording", "gpt_cited"}
 
 

@@ -1,0 +1,39 @@
+{
+ "_comment": "Authors of books whose catalogue entry names none, or gives no year of death (hadith.ai's sunnah.com books), by hand. Key: book code.",
+ "sunnah-AH03U-56-BUK-H-007": {
+  "author": "محمد بن إسماعيل البخاري",
+  "death": 256
+ },
+ "sunnah-AH03U-61-MSL-H-002": {
+  "author": "مسلم النيسابوري",
+  "death": 261
+ },
+ "sunnah-AH04U-03-NSI-H-003": {
+  "author": "النسائي",
+  "death": 303
+ },
+ "sunnah-AH05U-58-BYH-H-011": {
+  "author": "أحمد بن الحسين البيهقي",
+  "death": 458
+ },
+ "sunnah-AH03U-73-IMJ-H-001": {
+  "author": "محمد بن يزيد القزويني",
+  "death": 273
+ },
+ "sunnah-AH03U-55-DAR-H-001": {
+  "author": "عبد الله بن الرحمن الدارمي",
+  "death": 255
+ },
+ "sunnah-AH03U-56-BUK-H-001": {
+  "author": "محمد بن إسماعيل البخاري",
+  "death": 256
+ },
+ "al-mahasin": {
+  "author": "أحمد بن محمد بن خالد البرقي",
+  "death": 274
+ },
+ "eshia15249": {
+  "author": "ابن إدريس الحلي",
+  "death": 598
+ }
+}
