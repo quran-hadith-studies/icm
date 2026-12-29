@@ -92,6 +92,7 @@ def nvidia_key():
 
 
 _gate, _next = threading.Lock(), [0.0]
+errors = collections.Counter()                                            # what the server refused, by code (the long run prints it)
 
 
 def nvidia(model, q, per_minute=int(os.environ.get("NVIDIA_RPM", "30"))):
@@ -99,7 +100,7 @@ def nvidia(model, q, per_minute=int(os.environ.get("NVIDIA_RPM", "30"))):
     import urllib.error, urllib.request
     body = json.dumps(dict(model=model, temperature=0, max_tokens=6000, messages=[dict(role="user", content=q)],
                            chat_template_kwargs=dict(enable_thinking=False))).encode()
-    for attempt in range(5):
+    for attempt in range(40):
         with _gate:
             time.sleep(max(0.0, _next[0] - time.time()))
             _next[0] = time.time() + 60 / per_minute
@@ -112,8 +113,17 @@ def nvidia(model, q, per_minute=int(os.environ.get("NVIDIA_RPM", "30"))):
         except urllib.error.HTTPError as x:
             if x.code in (401, 403, 404):
                 raise SystemExit(f"{model}: {x.code} {x.read()[:200]!r}")
-            time.sleep(int(x.headers.get("Retry-After") or 0) or 20 * (attempt + 1))
-        except (OSError, ValueError, KeyError):
+            errors[x.code] += 1
+            if x.code == 429:                                             # (a busy model refuses two of three at once, whatever the pace: ask again soon; the gate keeps all of it under the limit)
+                time.sleep(int(x.headers.get("Retry-After") or 0) or 2)
+            else:
+                if attempt > 6:
+                    return None
+                time.sleep(10 * (attempt + 1))
+        except (OSError, ValueError, KeyError) as x:
+            errors[type(x).__name__] += 1
+            if attempt > 6:
+                return None
             time.sleep(5)
     return None
 

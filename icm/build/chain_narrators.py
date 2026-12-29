@@ -209,7 +209,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
             if tier == "none" and e.get("hidden") and not names.is_written(names.written_key(e["name"] or "")) and not identity._LOOKS_LIKE_A_NAME & set((e["name"] or "").split()):
                 tier, rule = "frag", "wording"                           # (a scrap between two of Noor's tags: «عمي حماما», «بالمدينة فأرسل إلى»)
-            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped", "reread", "partner") if e.get(k)) or None
+            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped", "reread", "partner", "filled", "recut") if e.get(k)) or None
             k = names.written_key(clean or "")
             how = _how(e, role, ch.get("source"), tier, rule, k, _beside(ch["elems"], seq) if tier in ("auto", "suggested") else (None, None), c0)
             out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, k,
@@ -494,6 +494,8 @@ def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tupl
         return True
     if old[3] == "frag" and new[3] != "frag" and new[0] != old[0]:
         return True                                                    # (identity._name_in_wording: «أبيه» out of «أبيه أن رسول الله»; open is better than unread)
+    if new[0] and old[0] and new[0] != old[0] and new[2] and new[1] != "relative" and old[4] not in BY_HAND and old[3] != "auto" and (new[3] == "auto" or old[4] != "gpt_research_unsure") and f" {norm(new[0])} " in f" {norm(old[0])} ":
+        return True                                                    # (fill.two_men, fill.trimmed: «سفيان وحدثنا أبو بكر بن إسحاق» was one man; «حديث عمران بن حصين»)
     if new[1] == "relative":
         key = {v: k for k, v in identity._NOOR_OF_KEY.items()}
         k = key.get(before[2]) if before and (before[3] in sure or old[3] != "auto") else None      # (an Imam who is only likely: his father is, too, and likelier than the last man's)
@@ -508,7 +510,7 @@ def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tupl
     if old[3] == "none":
         return bool(new[2]) and new[4] != "alike_one_side"             # (one side alike is half right when read)
     if old[3] == "frag":
-        return old[4] == "work" and new[3] == "auto"
+        return old[4] == "work" and (new[3] == "auto" or bool(new[2]) and " بن " in norm(new[0] or "").replace(" ابن ", " بن "))      # («زيد بن علي» is a book's title, too)
     if old[4] not in BY_HAND and (new[4] == "imam_kunya_father" or new[4] == "imam_lineage" and old[2] in identity._INFALLIBLE_PIDS):
         return True
     if new[2] == identity._NOOR_OF_KEY["ali"] and after and after[1] == "relative":
