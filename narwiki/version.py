@@ -19,10 +19,13 @@ import glob
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import time
 from collections import Counter, defaultdict
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+from icm.text import norm
 
 from . import store
 
@@ -31,11 +34,12 @@ POLICY_DIR = os.path.join(HERE, "policies")
 SOURCE_KINDS = ("noor", "kg", "dirayah")
 RULES = ("seed", "certain_dirayah", "wiki_merge", "noor_kg", "dup", "dirayah_same_id", "manual")
 
-TOP_KEYS = {"name", "label_fa", "description_fa", "wiki_merges", "noor_kg", "dup", "dirayah"}
+TOP_KEYS = {"name", "label_fa", "description_fa", "wiki_merges", "noor_kg", "dup", "dirayah", "not_one"}
 SECTION_DEFAULTS = {
     "noor_kg": {"kinds": ["link_kg", "name_chrono"], "confidence": ["high"], "min_ctx": 1, "max_death_gap": 10,
                 "require_dated_or_ctx2": True, "matching": "one_to_one"},
-    "dup": {"kinds": ["noor_dup", "kg_dup"], "require_same_name_key": True, "max_death_gap": 5, "min_shared_if_undated": 2},
+    "dup": {"kinds": ["noor_dup", "kg_dup"], "require_same_name_key": True, "max_death_gap": 5, "min_shared_if_undated": 2,
+            "same_known_name": False},
     "dirayah": {"suggested_same_id_and_name": True, "max_name_conflict": False},
 }
 # which two source kinds a suggestion kind joins, and the class that orders it
@@ -108,6 +112,8 @@ def _passes(policy: dict, kind: str, ev: dict) -> bool:
         p = policy["dup"]
         if p["require_same_name_key"] and not ev.get("same_name_key"):
             return False
+        if p.get("same_known_name") and kind == "kg_dup" and not _same_known(ev.get("a") or {}, ev.get("b") or {}):
+            return False
         gap = ev.get("death_gap")
         if gap is not None:
             return gap <= p["max_death_gap"]
@@ -116,6 +122,14 @@ def _passes(policy: dict, kind: str, ev: dict) -> bool:
     if p["suggested_same_id_and_name"] and not (ev.get("same_id") and ev.get("same_name")):
         return False
     return p["max_name_conflict"] or not ev.get("name_conflict")
+
+
+def _same_known(a: dict, b: dict) -> bool:
+    """Two KG rows of one lineage are one man only under one known name and in one generation. The KG keeps namesakes apart by exactly these
+    («مسلم بن يسار» is al-Sululi, al-Tunbudhi and al-Juhani), and namesakes of one town share teachers and students too."""
+    ka, kb = (re.sub(r"\bال", "", norm(x.get("nickname") or "")) for x in (a, b))
+    ta, tb = a.get("tabaka") or 0, b.get("tabaka") or 0
+    return bool(ka) and ka == kb and not (ta and tb and abs(ta - tb) > 1)
 
 
 def _rule_of(kind: str) -> str:
@@ -201,6 +215,8 @@ def build(policy: dict, wiki_db: str, out_path: str, log: Callable[[str], None] 
     decisions = store.version_decisions(c, policy["name"]) if policy["name"] != "raw" else []
     state = _wiki_state(c, decisions)
     rejects = {(d["a"], d["b"]): d for d in decisions if d["decision"] == "reject"}
+    for x in policy.get("not_one") or []:                         # pairs the rules take for one man and that were read to be two (in git, so a refresh keeps it)
+        rejects.setdefault(tuple(sorted((x["a"], x["b"]))), dict(a=x["a"], b=x["b"], decision="reject", note=x.get("why")))
     accepts = [d for d in decisions if d["decision"] == "accept"]
     holder, rule = _base_state(c, policy["wiki_merges"])
     persons = {r["id"]: r for r in c.execute("select id, display_name, merged_into from person where status in ('active','merged')")}

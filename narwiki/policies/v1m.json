@@ -6,6 +6,19 @@
   "noor_kg": {"kinds": ["link_kg", "name_chrono"], "confidence": ["high"], "min_ctx": 1,
               "max_death_gap": 10, "require_dated_or_ctx2": true, "matching": "one_to_one"},
   "dup": {"kinds": ["noor_dup", "kg_dup"], "require_same_name_key": true,
-          "max_death_gap": 5, "min_shared_if_undated": 2},
-  "dirayah": {"suggested_same_id_and_name": true, "max_name_conflict": false}
+          "max_death_gap": 5, "min_shared_if_undated": 2, "same_known_name": true},
+  "dirayah": {"suggested_same_id_and_name": true, "max_name_conflict": false},
+  "not_one": [
+    {"a": "noor:359", "b": "kg:8208", "why": "أبو كثير بن المتوكل is the father of يحيى بن أبي كثير"},
+    {"a": "noor:532", "b": "kg:9927", "why": "أحمد بن عبد الله بن أحمد البرقي; the other is أبو نعيم الأصبهاني (430)"},
+    {"a": "noor:686", "b": "kg:9927", "why": "أحمد بن مهران, teacher of al-Kulayni; the other is أبو نعيم الأصبهاني (430)"},
+    {"a": "noor:1270", "b": "kg:15253", "why": "الحسين بن إسماعيل الصيمري of the Shi'i isnads; the other is المحاملي (330)"},
+    {"a": "noor:3217", "b": "kg:4264", "why": "عبد الرحمن بن أبي عبد الله البصري, companion of al-Sadiq; the other is ابن أبي الزناد (174)"},
+    {"a": "noor:3942", "b": "kg:24003", "why": "علي بن أحمد البرقي, teacher of al-Saduq; the other is ابن قبيس الغساني (530)"},
+    {"a": "noor:4224", "b": "kg:24848", "why": "علي بن معبد, teacher of إبراهيم بن هاشم; the other is the Egyptian علي بن معبد بن نوح (259)"},
+    {"a": "noor:5407", "b": "kg:28230", "why": "أبو عبد الله الجاموراني الرازي; the other is أبو عمرو بن حمدان الحيري (376)"},
+    {"a": "noor:8745", "b": "kg:4632", "why": "بكر بن حارثة الزهري; the other is عبد الله بن أبي بكر بن محمد بن عمرو بن حزم (135)"},
+    {"a": "noor:35084", "b": "kg:28230", "why": "محمد بن عبد الله أبو جعفر الأرزي; the other is أبو عمرو بن حمدان الحيري (376)"},
+    {"a": "noor:26932", "b": "kg:11300", "why": "an early إبراهيم بن أحمد; the other is المستملي, transmitter of al-Bukhari (376)"}
+  ]
 }
