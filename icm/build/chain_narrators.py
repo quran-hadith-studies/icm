@@ -35,7 +35,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from .. import config
 
@@ -205,7 +205,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                     rule = OPEN_WHY(e, cands, clean)
                     if cands:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
-            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text") if e.get(k)) or None
+            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped") if e.get(k)) or None
             k = names.written_key(clean or "")
             how = _how(e, role, ch.get("source"), tier, rule, k, _beside(ch["elems"], seq) if tier in ("auto", "suggested") else (None, None), c0)
             out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, k,
@@ -439,6 +439,98 @@ def merge_part(out: str, dst: Optional[str] = None, log=print) -> dict:
                 c.execute("delete from chain_narrator where hrow=? and aid=? and i=?", r[:3])
             c.execute("insert into chain_narrator values (" + ",".join("?" * 19) + ")", r)
             n["filled" if old else "added"] += 1
+    _rule_table(c)
+    tiers = dict(c.execute("select tier, count(*) from chain_narrator group by 1").fetchall())
+    c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in dict(
+        part=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), identify=STAGE_VERSIONS["identify"], tiers=tiers, rows=sum(tiers.values())).items()])
+    c.execute("commit")
+    log(n)
+    return dict(n, tiers=tiers)
+
+
+NEXT_TO_NEW = {"ctx3", "family", "next", "prev", "imam_lineage", "imam_title", "father_of_prev"}      # rules that read a name by its neighbours
+BY_HAND = {"gpt_research", "manual", "manual_place", "site_tag", "text_twin", "gpt_wording", "gpt_cited"}
+
+
+from ..text import norm  # noqa: E402
+
+
+def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tuple]) -> bool:
+    """Whether the answer ``new`` = (name, kind, pid, tier, rule) of a place takes the place of ``old`` in ``merge_skipped``. ``before`` / ``after``: the rebuilt
+    places beside it as (i, kind, pid, tier). Only what the restored neighbour itself explains: an Imam's father and grandfather (the table of Imams), a relative counted
+    from the wrong man until now, a name read by the neighbour it did not have. Whatever else a rebuild of a part changes is chance (it sees other neighbours)."""
+    from .. import identity
+    sure = ("exact", "auto")
+    fresh = lambda x: x is not None and identity.SKIP_BASE <= x[0] < identity.SKIP_BASE + 100
+    if old[3] == "exact":
+        return False
+    if new[1] == "relative":
+        key = {v: k for k, v in identity._NOOR_OF_KEY.items()}
+        k = key.get(before[2]) if before and before[3] in sure else None
+        rel = identity.RELATION.get(new[0])
+        if k and rel in ("father", "grandfather"):
+            f = identity.FATHER.get(k)
+            f = identity.FATHER.get(f) if rel == "grandfather" and before[1] != "relative" else f
+            return bool(f) and new[2] == identity._NOOR_OF_KEY.get(f)
+        return fresh(before) and old[4] == "father_of_prev" and new[2] != old[2]
+    if old[3] == "none":
+        return bool(new[2]) and new[4] != "alike_one_side"             # (one side alike is half right when read)
+    if old[3] == "frag":
+        return old[4] == "work" and new[3] == "auto"
+    if new[3] != "auto" or new[4] not in NEXT_TO_NEW or old[4] in BY_HAND:
+        return False
+    imams = identity._INFALLIBLE_PIDS
+    if new[2] in imams and old[2] in imams and not fresh(before) and (fresh(after) or new[4] != "ctx3"):
+        return False                                                   # (one Imam for another, only for the name after him: a guess)
+    if fresh(before) or fresh(after):
+        return True
+    # an Imam for a man of the same name in another text: only in a line of Imams («سعد عن إبراهيم بن مهزيار عن أخيه علي» stays علي بن مهزيار)
+    return new[2] in imams and old[4] == "twin_fuzzy" and (new[4] == "ctx3" or before is not None and (before[2] in imams or before[2] == "noor:1651"))
+
+
+def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
+    """``merge_part`` for the names hadith.ai skipped (``identity._with_skipped``): the new places go in, every place of these hadiths gets its new order and words, and an
+    answer changes only where ``better`` says so. The changed answers are kept in the table ``chain_narrator_before57``."""
+    from .. import STAGE_VERSIONS, identity
+    c = sqlite3.connect(dst or config.V02_DB, timeout=600, isolation_level=None)
+    c.execute("begin")
+    c.execute("create table if not exists chain_narrator_before57 as select * from chain_narrator where 0")
+    n: Dict[str, int] = {}
+    count = lambda k: n.__setitem__(k, n.get(k, 0) + 1)
+    for f in sorted(x for x in os.listdir(out) if x.startswith("shard") and x.endswith(".sqlite")):
+        by: Dict[tuple, list] = {}
+        for r in sqlite3.connect(os.path.join(out, f)).execute("select * from chain_narrator order by hrow, aid, seq"):
+            by.setdefault(r[:2], []).append(r)
+        for (hrow, aid), rows in by.items():
+            old = {r[2]: r for r in c.execute("select * from chain_narrator where hrow=? and aid=?", (hrow, aid))}
+            if set(old) - {r[2] for r in rows}:
+                count("chains left as they were")
+                continue
+            side = lambda x: (x[2], x[6], x[11], x[12])
+            put = []
+            for j, r in enumerate(rows):
+                o = old.get(r[2])
+                if o is None:
+                    beside = [x for x in rows[max(0, j - 1):j + 2] if x is not r]
+                    if r[12] == "frag" or norm(r[7] or "") in identity._NOBODY or r[11] and any(x[11] == r[11] and not (identity.SKIP_BASE <= x[2] < r[2]) for x in beside):
+                        count("not put in: wording, or the man beside it once more")
+                        continue
+                    if identity.SKIP_BASE <= r[2] < identity.SKIP_BASE + 100 and "skipped" not in (r[17] or ""):
+                        r = r[:17] + (",".join(x for x in (r[17], "skipped") if x),) + r[18:]
+                    count("added")
+                    put.append(r)
+                    continue
+                pick = lambda x: (x[7], x[6], x[11], x[12], x[13])
+                if (o[11], o[12]) != (r[11], r[12]) and better(pick(o), pick(r), side(rows[j - 1]) if j else None, side(rows[j + 1]) if j + 1 < len(rows) else None):
+                    count("open answered" if o[12] == "none" else "surer" if o[11] == r[11] else "corrected")
+                    c.execute("insert into chain_narrator_before57 values (" + ",".join("?" * 19) + ")", o)
+                    if r[6] == "relative" and r[12] == "suggested" and rows[j - 1][12] in ("exact", "auto") and rows[j - 1][11] in identity._INFALLIBLE_PIDS:
+                        r = r[:12] + ("auto", "father_of_prev") + r[14:]
+                else:
+                    r = o[:3] + (r[3],) + o[4:10] + (r[10],) + o[11:]         # its own answer, in its new order and with its own words
+                put.append(r)
+            c.execute("delete from chain_narrator where hrow=? and aid=?", (hrow, aid))
+            c.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", put)
     _rule_table(c)
     tiers = dict(c.execute("select tier, count(*) from chain_narrator group by 1").fetchall())
     c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in dict(

@@ -1,6 +1,8 @@
 """Narrators that stand in the text and not in the isnad column (sanad_parse.opening / isnad_in_text), and the partial build's merge."""
 import sqlite3
 
+import pytest
+
 from icm import sanad_parse as sp
 from icm.build import chain_narrators as cn
 
@@ -111,3 +113,56 @@ def test_who_is_spoken_about_is_no_narrator():
     assert f("وسئل عن محمد بن عبد الله فقال ما من نبي", ["محمد بن عبد الله"]) == []
     assert f("من تقول علي ما لم اقل", ["علي"]) == []
     assert f("سئل ابن عباس عن ذلك", ["ابن عباس"]) == ["ابن عباس"] and f("وقال علي عليه السلام: الناس نيام", ["علي"]) == ["علی"]
+
+
+# --- identify 57: the names hadith.ai's tags left out -------------------------------------------------------------------------------------------------
+
+def _hai(names, sanad):
+    from icm import identity
+    els = [identity._elem(0, "مؤلف", None, kind="collector", role="collector")]
+    els += [identity._elem(k + 1, n, "عن", "relative" if n == "ابیه" else "name") for k, n in enumerate(names)]
+    ch = identity._with_skipped(dict(elems=els, speaker=None, flags=[]), dict(sanad=sanad))
+    return [(e["i"] >= identity.SKIP_BASE, e["name"]) for e in ch["elems"][1:]]
+
+
+@pytest.fixture
+def all_known(monkeypatch):
+    from icm import identity
+    monkeypatch.setattr(identity.names, "is_written", lambda k: True)
+    monkeypatch.setattr(identity.names, "is_usual", lambda k, *a: True)
+
+
+def test_skipped_imams_at_the_end(all_known):
+    got = _hai(["فضاله", "معاویه بن عمار"], "27 - كا، [الكافي] ، بالإسناد المتقدم عن فضالة عن معاوية بن عمار عن أبي عبد الله عليه السلام قال كان علي بن الحسين صلوات الله عليهما يقول:")
+    assert [x for x, _ in got] == [False, False, True, True]
+    assert "علی بن الحسین" in got[3][1] and not got[3][1].startswith("کان")
+
+
+def test_skipped_imam_inside(all_known):
+    got = _hai(["السکونی", "ابیه"], "السكوني عن جعفر عن أبيه عليهما السلام قال:")
+    assert [n for _, n in got] == ["السکونی", "جعفر", "ابیه"] and got[1][0]
+
+
+def test_skipped_name_before_a_father(all_known):
+    assert [n for _, n in _hai(["ابیه"], "الجعفريات ، بإسناده عن جعفر بن محمد عن أبيه عليهما السلام قال:")] == ["جعفر بن محمد", "ابیه"]
+
+
+def test_nothing_doubled_where_the_tag_names_the_father(all_known):
+    assert _hai(["علقمه بن وایل", "وایل بن حجر"], "عن علقمة بن وائل عن أبيه قال") == [(False, "علقمه بن وایل"), (False, "وایل بن حجر")]
+
+
+def test_better_takes_only_what_the_new_neighbour_explains():
+    from icm import identity
+    from icm.build.chain_narrators import better
+    sadiq, baqir = identity._NOOR_OF_KEY["sadiq"], identity._NOOR_OF_KEY["baqir"]
+    imam = (302, "name", sadiq, "auto")
+    assert better(("ابیه", "relative", "noor:1", "auto", "father_of_prev"), ("ابیه", "relative", baqir, "auto", "father_of_prev"), imam, None)
+    assert not better(("ابیه", "relative", baqir, "exact", None), ("ابیه", "relative", "noor:1", "auto", "father_of_prev"), imam, None)
+    assert not better(("محمد", "name", "noor:1", "auto", "ctx3"), ("محمد", "name", "noor:2", "auto", "twin_fuzzy"), (1, "name", "noor:3", "auto"), None)
+    # «إبراهيم بن مهزيار عن أخيه علي»: no Imam beside him, he stays; «عن أبيه عن جده عن علي»: he is the Imam
+    ali, sajjad = identity._NOOR_OF_KEY["ali"], identity._NOOR_OF_KEY["sajjad"]
+    was, now = ("علی", "name", "noor:1", "auto", "twin_fuzzy"), ("علی", "name", ali, "auto", "family")
+    assert not better(was, now, (4, "name", "noor:3", "auto"), None)
+    assert better(was, now, (4, "relative", sajjad, "auto"), None)
+    # one Imam for another only by the name after him: no
+    assert not better(("محمد بن علی", "name", baqir, "auto", "ctx3"), ("محمد بن علی", "name", sadiq, "auto", "ctx3"), (1, "relative", "noor:3", "auto"), (300, "name", ali, "auto"))

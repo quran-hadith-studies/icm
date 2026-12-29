@@ -442,6 +442,80 @@ def _may_be_named(e: dict) -> bool:
     return bool(core) and not not_a_narrator(core) and not names.fragment(core) and not _sentence_like(core) if e["kind"] == "name" else False
 
 
+SKIP_BASE = 300                      # a name hadith.ai's tags left out of an isnad is 300 + its position in our own reading of it: no other number moves
+_SKIP_LEAD = {norm(x) for x in ("كان", "ان", "انه", "قد", "و", "ف", "سمعت", "سمع", "يعني", "مولانا", "سيدنا", "الامام", "الإمام")}
+_SKIP_STOP = {norm(x) for x in ("رواه", "ورواه", "روى", "وروى", "مثله", "نحوه", "قيل", "وقيل")}
+_NOBODY = {norm(x) for x in ("سمعته", "من", "ك", "ح", "هو", "فيه", "له", "الله", "ربه", "جبرئيل", "جبرئيل الروح الأمين", "جبريل", "جبرائيل", "ميكائيل", "اسرافيل", "النبي", "الرب", "القلم", "اللوح", "جميعا",
+                             "قال", "حدثت", "أخبرت", "نبئت", "لامرأته", "لابنه", "لأصحابه", "حدثناه", "حدثاه", "اخبرناه", "المعنى", "رفعه", "مرفوعا", "بعضهم", "غيره", "ابو", "ابن", "ابي", "عبد")}
+
+
+def _skipped_name(e: dict) -> Optional[Tuple[str, str, bool]]:
+    """(name, kind, is an Imam) of one element of ``sanad_parse.parse`` that hadith.ai did not tag, or None when it is no narrator's name for sure."""
+    if e["kind"] == "relative":
+        return (e["name"], "relative", bool(e.get("honorific"))) if e["name"] in sanad_parse.RELATIVES else None
+    if e["kind"] == "anon":
+        return (e["name"], "anon", False) if len(e["name"].split()) <= 3 and sanad_parse.is_anon(e["name"]) else None
+    if e["kind"] != "name" or e.get("alts"):
+        return None
+    toks = norm(e["name"]).split()
+    while len(toks) > 1 and toks[0] in _SKIP_LEAD:
+        toks = toks[1:]
+    name = " ".join(toks)
+    k = names.written_key(name)
+    if toks and toks[0][0] == "ل" and len(toks[0]) > 3 and names.is_usual(names.written_key(" ".join([toks[0][1:]] + toks[1:]))) and not names.is_usual(k):
+        return None                                                    # «يقول لشريح»: whom he spoke to
+    if not toks or len(toks) > 9 or norm(name) in _NOBODY or k in _NOBODY or not_a_narrator(name) or ASK_WORDS & set(toks):
+        return None
+    return (name, "name", bool(e.get("honorific"))) if k in _WORDED_NAMES or names.is_written(k) else None
+
+
+def _with_skipped(ch: dict, rec: dict) -> dict:
+    """hadith.ai's chain with the names its tags left out: it often tags no Imam, at the isnad's end («… عن معاوية بن عمار» | «عن أبي عبد الله عليه السلام
+    قال كان علي بن الحسين») and inside it («السكوني عن [جعفر] عن أبيه»). Our own reading of the same isnad (``sanad_parse.parse``) is laid beside the chain; a name
+    is put in only where both read the same names on its two sides (or on the last side), so a place hadith.ai wrote otherwise («أبيه» as the father's name) is never doubled."""
+    p = [e for e in sanad_parse.parse(rec.get("sanad") or "")["elems"]]
+    own = [(x, names.written_key(e["name"] or "")) for x, e in enumerate(ch["elems"]) if e.get("role") != "collector" and not e.get("in_text") and not e.get("opening")]
+    if not p or not own:
+        return ch
+    ks = [names.written_key(" ".join(t for t in norm(e["name"]).split())) for e in p]
+    same = lambda a, b: a and b and (a == b or (min(len(a), len(b)) > 3 and (f" {a} " in f" {b} " or f" {b} " in f" {a} ")))
+    at, hit = 0, {}                                                    # own place -> element of our reading, both in order
+    for n, (_, k) in enumerate(own):
+        j = next((j for j in range(at, len(ks)) if ks[j] == k), None)
+        j = next((j for j in range(at, len(ks)) if same(ks[j], k)), None) if j is None else j
+        if j is not None:
+            hit[n], at = j, j + 1
+    later = {names.written_key(e["name"] or "") for e in ch["elems"] if e.get("in_text") or e.get("opening")}
+    put: List[Tuple[int, dict]] = []                                   # (stands after this element of the chain, the new place)
+    for n in hit:
+        end = hit.get(n + 1, len(p) if n == len(own) - 1 else None)
+        if end is None:
+            continue
+        for j in range(hit[n] + 1, end):
+            words = set(norm(f"{p[j].get('term') or ''} {p[j]['raw']}").split())
+            got = _skipped_name(p[j]) if not words & _SKIP_STOP else None
+            if got is None:
+                if end == len(p) and n == len(own) - 1 and p[j]["kind"] != "gap":
+                    break                                              # after a word we do not know, the end of the isnad is no isnad any more
+                continue
+            if names.written_key(got[0]) in later or j >= 100:                          # (400–499: the places the site takes from the hadith before)
+                continue
+            put.append((own[n][0], _elem(SKIP_BASE + j, got[0], p[j].get("term"), got[1], imam_hint=got[2], raw=got[0], skipped=True)))
+        if hit.get(n + 1) is not None and any(x == own[n][0] for x, _ in put):
+            ch["elems"][own[n + 1][0]]["term"] = p[hit[n + 1]].get("term")      # its words held the name that has its own place now
+    if hit.get(0) and ch["elems"][own[0][0]]["kind"] == "relative":       # «بإسناده عن جعفر بن محمد عن أبيه»: the chain cannot begin with somebody's father
+        j = hit[0] - 1
+        got = _skipped_name(p[j]) if p[j]["kind"] == "name" and j < 100 else None
+        if got and names.written_key(got[0]) not in later:
+            put.append((own[0][0] - 1, _elem(SKIP_BASE + j, got[0], p[j].get("term"), got[1], imam_hint=got[2], raw=got[0], skipped=True)))
+            ch["elems"][own[0][0]]["term"] = p[hit[0]].get("term")
+    for x, e in sorted(put, key=lambda t: (-t[0], -t[1]["i"])):
+        ch["elems"].insert(x + 1, e)
+    if put and (ch.get("speaker") or {}).get("elem") is not None:
+        ch["speaker"]["elem"] = None                                   # (its number in the list is stale now)
+    return ch
+
+
 def _with_opening(ch: dict, rec: dict) -> dict:
     """The chain with the person the text opens with as its last place («… عن سماعة قال» | «سألت أبا عبد الله عليه السلام»), when the isnad
     does not hold him. Not for the isnads Noor and the KG linked by hand: they count him already. The place comes last, so no other number changes."""
@@ -502,7 +576,7 @@ def chains_for(rec: dict) -> List[dict]:
     if rec["corpus"] == "v02":
         h = hadithai_chain(rec)
         if h:
-            return [_with_opening(h, rec)]
+            return [_with_skipped(_with_opening(h, rec), rec)]
     t = text_chain(rec)
     return [_with_opening(t, rec) if rec["corpus"] == "v02" else t] if t else []
 
