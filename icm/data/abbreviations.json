@@ -1,0 +1,151 @@
+{
+ "_comment": "One word that stands for several narrators in a book. al-Wafi (angel01361): al-Fayd's own abbreviations, read off the same hadiths in the Kafi, the Tahdhib and the Istibsar (same family in families.sqlite, 2026-12-29: who stands before the same next man; «الأربعة» before an Imam is the Sakuni line in 290 of 302, before anyone else Hariz's; «الثلاثة» first 330 of 350). when: first = the isnad begins with it; prev = the settled man before it; next_imam = whether an Imam comes next. The first case that fits is taken; none: it stays an unnamed group.",
+ "books": {
+  "angel01361": {
+   "القميان": [
+    {
+     "ids": [
+      "noor:412",
+      "noor:5379"
+     ]
+    }
+   ],
+   "النيسابوريان": [
+    {
+     "ids": [
+      "noor:5036",
+      "noor:1530"
+     ]
+    }
+   ],
+   "المشايخ": [
+    {
+     "ids": [
+      "noor:5604",
+      "noor:618",
+      "noor:5085"
+     ]
+    }
+   ],
+   "الاثنان": [
+    {
+     "ids": [
+      "noor:1357",
+      "noor:1656"
+     ]
+    }
+   ],
+   "الاثنين": [
+    {
+     "ids": [
+      "noor:6077",
+      "noor:5788"
+     ]
+    }
+   ],
+   "الثلاثة": [
+    {
+     "when": {
+      "prev": [
+       "noor:2921"
+      ]
+     },
+     "ids": [
+      "noor:5099",
+      "noor:3538",
+      "noor:5810"
+     ]
+    },
+    {
+     "when": {
+      "prev": [
+       "noor:1314"
+      ],
+      "next_imam": true
+     },
+     "ids": [
+      "noor:4935",
+      "noor:2294",
+      "noor:3767"
+     ]
+    },
+    {
+     "when": {
+      "prev": [
+       "noor:5078"
+      ],
+      "next_imam": true
+     },
+     "ids": [
+      "noor:1223",
+      "noor:4525",
+      "noor:781"
+     ]
+    },
+    {
+     "when": {
+      "first": true,
+      "next_imam": false
+     },
+     "ids": [
+      "noor:3915",
+      "noor:203",
+      "noor:4935"
+     ]
+    }
+   ],
+   "الأربعة": [
+    {
+     "when": {
+      "first": true,
+      "next_imam": true
+     },
+     "ids": [
+      "noor:3915",
+      "noor:203",
+      "noor:1379",
+      "noor:821"
+     ]
+    },
+    {
+     "when": {
+      "first": true,
+      "next_imam": false
+     },
+     "ids": [
+      "noor:3915",
+      "noor:203",
+      "noor:2297",
+      "noor:2228"
+     ]
+    }
+   ],
+   "الخمسة": [
+    {
+     "when": {
+      "first": true,
+      "next_imam": true
+     },
+     "ids": [
+      "noor:3915",
+      "noor:203",
+      "noor:4935",
+      "noor:2294",
+      "noor:3767"
+     ]
+    },
+    {
+     "when": {
+      "first": true,
+      "next_imam": false
+     },
+     "ids": [
+      "noor:3915",
+      "noor:203",
+      "noor:4935"
+     ]
+    }
+   ]
+  }
+ }
+}

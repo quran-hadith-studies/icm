@@ -205,7 +205,7 @@ def rows_of(res: dict, hrow_of: dict, book_of: Optional[dict] = None) -> list:
                     rule = OPEN_WHY(e, cands, clean)
                     if cands:
                         cand, cand_tier, score = cands[0]["id"], cands[0].get("tier"), cands[0].get("score")
-            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped") if e.get(k)) or None
+            flag = ",".join(k for k in ("rep", "par", "hidden", "imam_hint", "opening", "in_text", "skipped", "reread") if e.get(k)) or None
             k = names.written_key(clean or "")
             how = _how(e, role, ch.get("source"), tier, rule, k, _beside(ch["elems"], seq) if tier in ("auto", "suggested") else (None, None), c0)
             out.append((hrow, ch["aid"], e["i"], seq, ch.get("source"), role, e["kind"], e["name"], clean, k,
@@ -449,6 +449,7 @@ def merge_part(out: str, dst: Optional[str] = None, log=print) -> dict:
 
 
 NEXT_TO_NEW = {"ctx3", "family", "next", "prev", "imam_lineage", "imam_title", "father_of_prev"}      # rules that read a name by its neighbours
+SAID = {"abbreviation", "the_sheikh", "relative_by_hand", "cited_book", "cited_collector", "the_sayyid", "own_father_book", "bare_hasan", "father_fits"}               # what the book itself or a reader says a word means: stronger than any neighbour
 BY_HAND = {"gpt_research", "manual", "manual_place", "site_tag", "text_twin", "gpt_wording", "gpt_cited"}
 
 
@@ -464,6 +465,14 @@ def better(old: tuple, new: tuple, before: Optional[tuple], after: Optional[tupl
     fresh = lambda x: x is not None and identity.SKIP_BASE <= x[0] < identity.SKIP_BASE + 100
     if old[3] == "exact":
         return False
+    if new[4] in SAID and old[4] != new[4]:
+        return True
+    if new[4] == "manual" and (old[4] or "").startswith("wide_"):
+        return True                                                    # (a reader's word against a likeness of names)
+    if new[4] == "imam_of_student" and old[4] != new[4] and old[2] and (new[3] == "auto" or old[4] == "imam_kunya_end"):
+        return True
+    if old[3] == "frag" and new[3] != "frag" and new[0] != old[0]:
+        return True                                                    # (identity._name_in_wording: «أبيه» out of «أبيه أن رسول الله»; open is better than unread)
     if new[1] == "relative":
         key = {v: k for k, v in identity._NOOR_OF_KEY.items()}
         k = key.get(before[2]) if before and (before[3] in sure or old[3] != "auto") else None      # (an Imam who is only likely: his father is, too, and likelier than the last man's)
@@ -509,7 +518,21 @@ def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
             by.setdefault(r[:2], []).append(r)
         for (hrow, aid), rows in by.items():
             old = {r[2]: r for r in c.execute("select * from chain_narrator where hrow=? and aid=?", (hrow, aid))}
+            if old and any("reread" in (r[17] or "") for r in rows):       # (identity._reread: the source's list was cut short or another hadith's; ours is the chain now)
+                count("read anew")
+                n["places read anew"] = n.get("places read anew", 0) + len(rows) - len(old)
+                c.executemany("insert into chain_narrator_before57 values (" + ",".join("?" * 19) + ")", list(old.values()))
+                c.execute("delete from chain_narrator where hrow=? and aid=?", (hrow, aid))
+                c.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", rows)
+                continue
             if set(old) - {r[2] for r in rows}:
+                for r in rows:                                             # («أخرج أبو داود والترمذي»: only the author who stood in the dropped words)
+                    o = old.get(r[2])
+                    if o and o[12] == "frag" and r[13] == "cited_collector":
+                        count("author put in a chain left as it was")
+                        c.execute("insert into chain_narrator_before57 values (" + ",".join("?" * 19) + ")", o)
+                        c.execute("delete from chain_narrator where hrow=? and aid=? and i=?", o[:3])
+                        c.execute("insert into chain_narrator values (" + ",".join("?" * 19) + ")", r[:3] + (o[3],) + r[4:])
                 count("chains left as they were")
                 continue
             side = lambda x: (x[2], x[6], x[11], x[12])
@@ -538,7 +561,8 @@ def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
                     if r[6] == "relative" and r[12] == "suggested" and rows[j - 1][12] in ("exact", "auto") and rows[j - 1][11] in identity._INFALLIBLE_PIDS:
                         r = r[:12] + ("auto", "father_of_prev") + r[14:]
                 else:
-                    r = o[:3] + (r[3],) + o[4:10] + (r[10],) + o[11:]         # its own answer, in its new order and with its own words
+                    cut = r[7] != o[7] and (o[7] or "").startswith((r[7] or "") + " ") and any(x[2] == identity.REPORT_BASE + 8 * r[2] for x in rows)     # («… رفعه إلى X»: X has a place now)
+                    r = o[:3] + (r[3],) + (o[4:7] + r[7:10] if cut else o[4:10]) + (r[10],) + o[11:]         # its own answer, in its new order and with its own words
                 put.append(r)
             c.execute("delete from chain_narrator where hrow=? and aid=?", (hrow, aid))
             c.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", put)

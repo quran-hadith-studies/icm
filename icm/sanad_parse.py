@@ -407,6 +407,72 @@ def opening(matn: str, known=None) -> Optional[dict]:
     return dict(name=" ".join(name), term=term, imam=hon == "imam")
 
 
+_t = lambda x: tuple(norm(x).split())
+# an Imam's name as a text writes it before «عليه السلام» -> the Imams it may mean
+_HEAD_IMAMS = {_t(k): v.split() for k, v in {
+    "أبي عبد الله": "sadiq husayn", "أبي جعفر": "baqir jawad", "أبي الحسن": "kazim rida hadi", "أبي إبراهيم": "kazim", "أبي محمد": "askari", "علي بن الحسين": "sajjad",
+    "الحسين بن علي": "husayn", "الحسن بن علي": "hasan askari", "جعفر بن محمد": "sadiq", "محمد بن علي": "baqir jawad", "موسى بن جعفر": "kazim", "علي بن موسى": "rida",
+    "علي بن محمد": "hadi", "علي بن أبي طالب": "ali", "علي": "ali", "عليا": "ali", "الحسين": "husayn", "الحسن": "hasan", "العبد الصالح": "kazim", "الصادق": "sadiq", "الباقر": "baqir",
+    "الرضا": "rida", "الكاظم": "kazim", "العسكري": "askari", "زين العابدين": "sajjad", "السجاد": "sajjad", "أمير المؤمنين": "ali", "الجواد": "jawad", "الهادي": "hadi"}.items()}
+_HEAD_MORE = set(norm("الأول الثاني الثالث الأخير الماضي موسى علي بن محمد جعفر الحسن الحسين أبي طالب عبد الله الرضا الصادق الباقر الكاظم الإمام العسكري الهادي الجواد زين العابدين").split())
+_HEAD_NOT_BEFORE = set(norm("يا ابن بن بنت مولى ام اخت اخي اخو اخ ولد اصحاب شيعة زمن زمان عهد ايام قبر زيارة خادم غلام حاجب وكيل ال اولاد عم عمة جارية مثل عن من بعد قبل حق فضل فضائل ولاية حب بغض "
+                            "غير الا او و").split())
+HEAD_WORDS: dict = {}                                      # {words before the Imam: [Noor isnads, … with him in them]} (data/head_imam.json, build/head_imams.py)
+IMAMS_OF: dict = {}                                        # {narrator: {Imam: n}}: whom he reports from
+if os.path.exists(os.path.join(os.path.dirname(__file__), "data", "head_imam.json")):
+    _H = json.load(open(os.path.join(os.path.dirname(__file__), "data", "head_imam.json"), encoding="utf-8"))
+    HEAD_WORDS, IMAMS_OF = _H["before"], _H["imams_of"]
+
+
+_PROPHET_WORDS = {norm(x) for x in ("النبي", "للنبي", "بالنبي", "نبي", "رسول", "لرسول", "برسول")}
+
+
+def prophet_ends(sanad: str, n: int = 9) -> bool:
+    """The isnad ends with the Prophet («عن سعد عن النبي صلى الله عليه وآله»): an Imam in the text's first words is then spoken to or about."""
+    t = norm(sanad or "").split()[-n:]
+    return any(x in _PROPHET_WORDS and (x[-4:] != norm("رسول") or t[k + 1:k + 2] == [norm("الله")]) and (not k or t[k - 1] not in ("بن", "ابن", "بنت", "مولی", "یا")) for k, x in enumerate(t))
+
+
+def head_imam(matn: str, n: int = 14, every: bool = False) -> Optional[dict]:
+    """The Imam a Shia text names in its first words though nobody asks or hears him in so many words («كنت مع أبي عبد الله عليه السلام فأتي برطب», «قال لي الصادق»,
+    «إن رجلا سأل أبا جعفر»): {name, term, imams, before, share}, or None. Noor's readers count him as the isnad's last man (24,303 of 26,107); which words before him do not
+    («من زار», «لما قتل», «النبي لـ») is measured there (``HEAD_WORDS``): ``share`` is that measure, and below 0.7 he is not given (``every``: all, for the measuring)."""
+    t = [{"واله": "اله", "وسلم": "اله", "وآله": "اله"}.get(x, x) for x in _first_words(matn, 300)]
+    for j in range(min(n, len(t))):
+        w = t[j]
+        opts = [(w, "")]
+        if w[:2] == "لل" and len(w) > 4:
+            opts.append(("ال" + w[2:], "ل"))
+        elif w[:1] in ("ل", "ب") and len(w) > 3:
+            opts.append((w[1:], w[0]))
+        for x, pre in opts:
+            u = [x] + t[j + 1:j + 10]
+            v = [{"ابا": "ابی", "ابو": "ابی"}.get(y, y) for y in u]
+            k = max((len(p) for p in _HEAD_IMAMS if tuple(v[:len(p)]) == p), default=0)
+            if not k or (x == "علی" and k == 1 and u[1:2] and u[1] not in IMAM_HON):         # («دخلت علی أبي جعفر»: the preposition)
+                continue
+            who = _HEAD_IMAMS[tuple(v[:k])]
+            while k < len(u) and u[k] in _HEAD_MORE:
+                k += 1
+            if not (k < len(u) and u[k] in IMAM_HON):
+                continue
+            for p, i in _HEAD_IMAMS.items():                                    # «أبي الحسن موسى بن جعفر»: the fuller name says who
+                if len(i) < len(who) and p not in (("الحسن",), ("الحسین",), ("علی",)) and any(tuple(v[a:a + len(p)]) == p for a in range(1, k)):
+                    who = i
+            if not pre and j and t[j - 1] in _HEAD_NOT_BEFORE:
+                return None
+            if not every and prophet_ends(" ".join(t[:j]), n):                  # («قال رسول الله لعلي», «كنا عند النبي إذ أقبل علي»)
+                return None
+            b = t[max(0, j - 2):j] + ([pre + "-"] if pre else [])
+            keys = [" ".join(b[-m:]) for m in (3, 2, 1) if m <= len(b)] or ["^"]
+            seen = next((HEAD_WORDS[q] for q in keys if q in HEAD_WORDS), None)
+            share = seen[1] / seen[0] if seen else 0.8                          # (words Noor's isnads do not have, or fewer than four times)
+            if not every and share < 0.7:
+                return None
+            return dict(name=" ".join(u[:k]), term=(t[j - 1] if j and not pre else pre) or None, imams=who, before=keys, share=round(share, 3), measured=bool(seen))
+    return None
+
+
 _MORE_VERBS = {norm(x) for x in _DATA["isnad_in_text_verbs"]}
 _MORE_SKIP = {"قال", "قالت", "قالا", "قالوا", "انه", "انها", "یقول"}
 

@@ -219,3 +219,114 @@ def test_kunya_before_his_father_is_the_imam():
     assert better(old, new, (4, "name", noor["rida"], "auto"), None, noor["rida"])
     # «علي عن أبيه عن السراد» is علي بن إبراهيم
     assert not better(("علی", "name", "noor:3915", "auto", "twin_fuzzy"), ("علی", "name", noor["ali"], "auto", "prev"), (303, "name", noor["sadiq"], "auto"), (5, "relative", "noor:9", "auto"))
+
+
+# --- identify 59: cut-short isnads, names in dropped wording, what the text itself says ---------------------------------------------------------------
+
+def _rows(names_, rec=None, **have):
+    """One chain as the late rules see it; ``have``: name -> (tier key, id)."""
+    from icm import identity, names
+    pl = _hadithai(names_)["elems"]
+    for e in pl:
+        if e["name"] in have:
+            tier, pid = have[e["name"]]
+            e[tier] = pid if tier == "exact" else dict(id=pid, src="x", rule="x")
+    ch = dict(wid="v02:1", elems=pl, source="hadithai")
+    return [(ch, rec or {}, pl, [names.written_key(e["name"]) for e in pl])], pl
+
+
+def test_head_imam_is_not_whom_the_prophet_speaks_to():
+    assert sp.head_imam("كنت مع أبي عبد الله عليه السلام فأتي برطب")["name"]
+    assert sp.head_imam("قال رسول الله صلى الله عليه وآله لعلي عليه السلام: يا علي") is None
+    assert sp.prophet_ends("عن سعد عن النبي صلى الله عليه وآله أنه قال:")
+    assert not sp.prophet_ends("عن سعد عن عمر بن يزيد مولى رسول قال:")
+
+
+def test_a_cut_short_isnad_is_read_anew(all_known):
+    from icm import identity
+    s = "محمد بن يحيى عن أحمد بن محمد عن علي بن الحكم عن أبان بن عثمان عن زرارة عن أبي جعفر عليه السلام قال"
+    rec = dict(hid=1, wid="v02:1", sanad=s, matn="", book="x", tradition="shia")
+    ch = dict(_hadithai(["محمد بن یحیی", "احمد بن محمد"]), flags=[], speaker=None)
+    got = identity._reread(ch, rec)
+    assert "reread" in got["flags"]
+    assert [e["name"] for e in got["elems"] if e.get("role") != "collector"][:5] == [sp.norm(x) for x in ("محمد بن يحيى", "أحمد بن محمد", "علي بن الحكم", "أبان بن عثمان", "زرارة")]
+    ids = [e["i"] for e in got["elems"]]
+    assert len(ids) == len(set(ids)) and {1, 2} <= set(ids)                 # the men both have keep their numbers
+    whole = dict(_hadithai(["محمد بن یحیی", "احمد بن محمد", "علی بن الحکم", "ابان بن عثمان", "زراره", "ابی جعفر"]), flags=[], speaker=None)
+    assert "reread" not in identity._reread(whole, rec)["flags"]
+
+
+def test_the_name_comes_out_of_the_dropped_words(monkeypatch):
+    from icm import identity, names
+    known = {names.written_key(sp.norm(x)) for x in ("علي بن إبراهيم", "أبي عبد الله", "عائشة", "محمد بن مسلم")}
+    monkeypatch.setattr(identity.names, "is_written", lambda k: k in known)
+    monkeypatch.setattr(identity.names, "is_usual", lambda k, *a: k in known)
+    def out(*n):
+        ch = _hadithai(["زرارة", *n])
+        identity._name_in_wording([ch])
+        return [(e["name"], e["kind"]) for e in ch["elems"][1:]]
+    n = sp.norm
+    assert out(n("في تفسير علي بن إبراهيم")) == [(n("علي بن إبراهيم"), "name")]
+    assert out(n("أبيه أن رسول الله")) == [(n("أبيه"), "relative")]
+    assert out(n("سأل محمد بن مسلم")) == [(n("محمد بن مسلم"), "name")]
+    assert out(n("عنه أنه")) == [(n("عنه أنه"), "name")]                     # points back
+    assert out(n("وأخرج الحاكم وصححه")) == [(n("الحاكم"), "name")]
+    assert out(n("أخرج بن السني")) == [(n("ابن السني"), "name")]
+    assert out(n("روينا في سنن أبي داود والترمذي")) == [(n("أبي داود"), "name")]
+    assert out(n("وروى بسند معتبر")) == [(n("وروى بسند معتبر"), "name")]
+
+
+def test_whom_the_text_itself_names():
+    from icm import identity
+    def said(name, sanad, **rec):
+        rows, pl = _rows([name], dict(sanad=sanad, **rec))
+        identity._said_here(rows)
+        return (pl[0].get("auto") or {}).get("id")
+    n = sp.norm
+    assert said(n("الطبرسي"), "الطبرسي في الاحتجاج عن") == "noor:562"
+    assert said(n("علي بن إبراهيم"), "و في تفسير علي بن إبراهيم") == "noor:3915"
+    assert said(n("علي بن إبراهيم"), "محمد بن يعقوب عن علي بن إبراهيم") is None
+    assert said(n("مسلم"), "وأخرج مسلم عن أبي هريرة") == "kg:7457"
+    assert said(n("ابن السني"), "روينا في كتاب ابن السني عن أنس") == "kg:10233"
+    assert said(n("مسلم"), "حدثنا مسلم عن شعبة") is None
+    assert said(n("أحمد"), "وروى أحمد عن أبيه") is None                      # a narrator of the isnad
+    assert said(n("السيد"), "وبه قال السيد أخبرنا", book="angel10181", tradition="shia") == "kg:63872"
+
+
+def test_the_bare_sayyid_is_not_the_twelfth_imam():
+    from icm import identity
+    mahdi, n = identity._NOOR_OF_KEY["mahdi"], sp.norm("السيد")
+    rows, pl = _rows([n], dict(sanad="قال السيد", tradition="shia"), **{n: ("auto", mahdi)})
+    identity._bare_sayyid(rows)
+    assert "auto" not in pl[0] and pl[0]["sugg"]["id"] == "noor:4234"
+    rows, pl = _rows([n], dict(sanad="قال السيد", tradition="shia"), **{n: ("exact", mahdi)})
+    identity._bare_sayyid(rows)
+    assert pl[0]["exact"] == mahdi
+
+
+def test_better_for_what_the_book_says_and_for_names_out_of_wording():
+    from icm.build.chain_narrators import better
+    frag = ("فی تفسیر علی بن ابراهیم", "name", None, "frag", "wording")
+    assert better(frag, ("علی بن ابراهیم", "name", "noor:3915", "auto", "cited_book"), None, None)
+    assert better(frag, ("علی بن ابراهیم", "name", None, "none", "open:ambiguous"), None, None)
+    assert not better(frag, ("فی تفسیر علی بن ابراهیم", "name", "noor:1", "suggested", "default"), None, None)
+    assert better(("ا", "name", "kg:1", "suggested", "wide_like_name"), ("ا", "name", "noor:2098", "auto", "manual"), None, None)
+    assert not better(("ا", "name", "noor:9", "exact", None), ("ا", "name", "noor:2098", "auto", "cited_book"), None, None)
+
+
+def test_a_chain_read_anew_is_put_in_whole(tmp_path):
+    cols = "hrow,aid,i,seq,src,role,kind,name,clean,k,term,pid,tier,rule,score,cand,cand_tier,flag,how"
+    row = lambda i, name, tier="exact", flag=None, rule=None: (7, "a", i, i, "hadithai", None, "name", name, name, name, "عن", "noor:1" if tier in ("exact", "auto") else None, tier, rule, None, None, None, flag, None)
+    dst, out = tmp_path / "h.sqlite", tmp_path / "part"
+    out.mkdir()
+    for f, rows in ((dst, [row(1, "زید"), row(2, "بمشهد", "frag", rule="wording")]), (out / "shard0.sqlite", [row(1, "زید", flag="reread"), row(3, "عمرو", "auto", "skipped,reread"), row(4, "بکر", "none", "skipped,reread")])):
+        c = sqlite3.connect(f)
+        c.execute(f"create table chain_narrator ({cols})")
+        c.execute("create table chain_narrator_meta (k primary key, v)")
+        c.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", rows)
+        c.commit()
+    n = cn.merge_skipped(str(out), str(dst), log=lambda *a: None)
+    c = sqlite3.connect(dst)
+    assert n["read anew"] == 1
+    assert [r[0] for r in c.execute("select i from chain_narrator order by seq")] == [1, 3, 4]
+    assert c.execute("select count(*) from chain_narrator_before57").fetchone()[0] == 2      # the old ones are kept
