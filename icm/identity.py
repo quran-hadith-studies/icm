@@ -445,8 +445,10 @@ def _may_be_named(e: dict) -> bool:
 SKIP_BASE = 300                      # a name hadith.ai's tags left out of an isnad is 300 + its position in our own reading of it: no other number moves
 _SKIP_LEAD = {norm(x) for x in ("كان", "ان", "انه", "قد", "و", "ف", "سمعت", "سمع", "يعني", "مولانا", "سيدنا", "الامام", "الإمام", "لي")}
 _MAN_TITLES = {norm(x) for x in ("الشيخ", "السيد", "الفقيه", "العالم", "القاضي", "الحافظ", "الإمام", "المفيد", "الشريف", "الأستاذ", "الجليل", "الثقة", "الزاهد", "والده", "شيخنا", "الأجل", "الرئيس")}
+_COUNTED = {norm(x) for x in ("الحديث", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر", "الحادي", "عشر", "العشرون", "الثلاثون", "الأربعون",
+                              "الخمسون", "الستون", "السبعون", "الثمانون", "التسعون", "المائة", "المئة", "بعد")}
 _SKIP_STOP = {norm(x) for x in ("رواه", "ورواه", "روى", "وروى", "مثله", "نحوه", "قيل", "وقيل")}
-_NOBODY = {norm(x) for x in ("سمعته", "من", "ك", "ح", "هو", "فيه", "له", "الله", "ربه", "جبرئيل", "جبرئيل الروح الأمين", "جبريل", "جبرائيل", "ميكائيل", "اسرافيل", "النبي", "الرب", "القلم", "اللوح", "جميعا",
+_NOBODY = {norm(x) for x in ("سمعته", "أروي", "فقال", "وقال", "من", "ك", "ح", "هو", "فيه", "له", "الله", "ربه", "جبرئيل", "جبرئيل الروح الأمين", "جبريل", "جبرائيل", "ميكائيل", "اسرافيل", "النبي", "الرب", "القلم", "اللوح", "جميعا",
                              "قال", "حدثت", "أخبرت", "نبئت", "لامرأته", "لابنه", "لأصحابه", "حدثناه", "حدثاه", "اخبرناه", "المعنى", "رفعه", "مرفوعا", "بعضهم", "غيره", "ابو", "ابن", "ابي", "عبد")}
 
 
@@ -458,9 +460,15 @@ def _skipped_name(e: dict) -> Optional[Tuple[str, str, bool]]:
         return norm("أبي"), "relative", bool(e.get("honorific"))
     if e["kind"] == "anon":
         return (e["name"], "anon", False) if len(e["name"].split()) <= 3 and sanad_parse.is_anon(e["name"]) else None
-    if e["kind"] != "name" or e.get("alts"):
+    if e["kind"] != "name":
         return None
-    toks = norm(e["name"]).split()
+    toks = norm(e["name"]).split()                                     # (of «A و B» the first; ``_with_partners`` puts B beside him)
+    q = 0                                                              # («السادس و الستون: ابن أبي الحديد»)
+    while q < len(toks) - 1 and (toks[q] in _COUNTED or toks[q] == "و" and q and toks[q + 1] in _COUNTED):
+        q += 1
+    toks = toks[q:]
+    if "و" in toks[1:-1]:      # («ابن أبي عمير و حماد و صفوان بن يحيى»)
+        toks = toks[:toks.index("و", 1)]
     while len(toks) > 1 and toks[0] in _SKIP_LEAD:
         toks = toks[1:]
     if not names.is_written(names.written_key(" ".join(toks))):        # «الشيخ المفيد أبي علي الحسن بن محمد»: his titles
@@ -504,6 +512,16 @@ def _goes_on(rest: List[dict]) -> bool:
     return len(ok) >= 2 and ok[0] and sum(ok) >= 2
 
 
+def _before_that(name: Optional[str]) -> List[str]:
+    """The words before «أنه» / «أن»: «ابن عمر أنه» -> ابن عمر."""
+    w = norm(name or "").split()
+    q = next((q for q in range(1, len(w)) if w[q] in _THEN_TEXT), 0)
+    return w[:q]
+
+
+_IN_A_TELLING = {norm(x) for x in ("في رواية", "وفي رواية", "في حديث", "وفي حديث", "رواية", "وروي", "روي")}
+
+
 def _with_skipped(ch: dict, rec: dict) -> dict:
     """hadith.ai's chain with the names its tags left out: it often tags no Imam, at the isnad's end («… عن معاوية بن عمار» | «عن أبي عبد الله عليه السلام
     قال كان علي بن الحسين») and inside it («السكوني عن [جعفر] عن أبيه»). Our own reading of the same isnad (``sanad_parse.parse``) is laid beside the chain; a name
@@ -514,6 +532,19 @@ def _with_skipped(ch: dict, rec: dict) -> dict:
     own = [(x, names.written_key(e["name"] or "")) for x, e in enumerate(ch["elems"]) if e.get("role") != "collector" and not e.get("in_text") and not e.get("opening")]
     if not p or not own:
         return ch
+    if len(own) <= 2 and ch.get("source") == "hadithai":               # («عن علي بن أبي طالب …» tagged محمد ابن الحنفية: his source, whom the book's print left out; the one written goes after him)
+        toks = set(norm(rec.get("sanad") or "").split())
+        plain = {norm(x) for x in ("بن", "ابن", "أبو", "أبي", "أبا", "عبد", "الله")}
+        theirs = {t for x, _ in own for t in norm(ch["elems"][x]["name"] or "").split()} - plain
+        z = next((z for z, e in enumerate(p) if norm(e["name"] or "") not in _IN_A_TELLING), 0)
+        mine = [None] * z + [_skipped_name(dict(e, name=" ".join(w)) if (w := _before_that(e["name"])) else e) for e in p[z:]]
+        if theirs and not any(t in toks or any(t in y or y in t for y in toks if len(y) > 2) for t in theirs) and all(m and m[1] == "name" for m in mine[z:]) and len(mine) - z <= 2 \
+                and not any(ch["elems"][x]["kind"] != "name" or ch["elems"][x].get("imam_hint") or names.written_key(ch["elems"][x]["name"] or "") in _WORDED_NAMES for x, _ in own):
+            for j, m in enumerate(mine):
+                if m is None:
+                    continue
+                ch["elems"].insert(own[-1][0] + 1 + j - z, _elem(SKIP_BASE + j, m[0], p[j].get("term"), "name", imam_hint=m[2], raw=m[0], skipped=True))
+            return ch
     ks = [names.written_key(" ".join(t for t in norm(e["name"]).split())) for e in p]
     same = lambda a, b: a and b and (a == b or (min(len(a), len(b)) > 3 and (f" {a} " in f" {b} " or f" {b} " in f" {a} ")))
     at, hit = 0, {}                                                    # own place -> element of our reading, both in order
@@ -563,6 +594,10 @@ def _with_skipped(ch: dict, rec: dict) -> dict:
                 continue
             got_here.append((own[n][0], _elem(SKIP_BASE + j, got[0], p[j].get("term"), got[1], imam_hint=got[2], raw=got[0], skipped=True)))
             sure = len(got_here)
+        last = got_here[-1][1] if len(got_here) == sure + 1 else None   # («عن جابر الجعفي قال: حدثني تميم بن جذيم قال: كنا مع علي»)
+        if last and end == len(p) and n == len(own) - 1 and last["i"] == SKIP_BASE + len(p) - 1 and norm("بن") in norm(last["name"]).split() and len(norm(last["name"]).split()) <= 6 \
+                and re.search(re.escape(norm(last["name"])) + r"\W+(?:\S+\W+){0,3}?" + norm("قال") + r"\W*$", norm(rec.get("sanad") or "")):
+            sure += 1
         got_here = got_here[:sure]                                     # (men nobody knows at the end: we cannot say that they are men)
         if n not in hit or n + 1 < len(own) and n + 1 not in hit or any(not names.is_written(names.written_key(x["name"])) for _, x in got_here):
             again = next((q for q, (_, x) in enumerate(got_here) if x["kind"] == "name" and any(names.written_key(x["name"]) == k for _, k in own)), None)
@@ -573,6 +608,15 @@ def _with_skipped(ch: dict, rec: dict) -> dict:
         put += got_here
         if hit.get(n + 1) is not None and any(x == own[n][0] for x, _ in put):
             ch["elems"][own[n + 1][0]]["term"] = p[hit[n + 1]].get("term")      # its words held the name that has its own place now
+    if hit.get(0) and ch["elems"][own[0][0]]["kind"] != "relative" and ch.get("source") == "hadithai" and hit[0] < 5:      # («عن معمر عن قتادة»: only قتادة was tagged)
+        z = next((z for z in range(hit[0]) if not re.fullmatch(r"[\d\s/.\-]+", p[z]["name"] or "")), hit[0])          # (the hadith's number)
+        ahead = [_skipped_name(e) if e["kind"] == "name" else None for e in p[z:hit[0]]]
+        held = {k for _, k in own} | {names.written_key(e["name"] or "") for e in ch["elems"]} | later
+        if ahead and all(a and names.written_key(a[0]) not in held for a in ahead) and not cited_books(rec.get("sanad")):
+            for j in range(hit[0] - 1, z - 1, -1):
+                a = ahead[j - z]
+                put.append((own[0][0] - 1, _elem(SKIP_BASE + j, a[0], p[j].get("term"), a[1], imam_hint=a[2], raw=a[0], skipped=True)))
+            ch["elems"][own[0][0]]["term"] = p[hit[0]].get("term")
     if hit.get(0) and ch["elems"][own[0][0]]["kind"] == "relative":       # «بإسناده عن جعفر بن محمد عن أبيه»: the chain cannot begin with somebody's father
         j = hit[0] - 1
         got = _skipped_name(p[j]) if p[j]["kind"] == "name" and j < 100 else None
@@ -628,7 +672,7 @@ def _reread(ch: dict, rec: dict, least: int = 2) -> dict:
             a += 1
         else:
             b += 1
-    held = f" {' | '.join(ko)} "
+    held = f" {' | '.join(ko + [key(e) for e in tail])} "
     real = [j for j, e in enumerate(ours) if j < 100 and (_skipped_name(e) or _unread_name(e) or e["kind"] == "name" and _may_be_named(e) and names.is_written(kt[j]))]
     miss = [j for j in real if j not in hit and not (kt[j] and f" {kt[j]} " in held)]
     miss += [j for j in real if j not in hit and j not in miss and ours[j]["kind"] == "relative" and len([x for x in real if kt[x] == kt[j]]) > ko.count(kt[j])]
@@ -641,7 +685,7 @@ def _reread(ch: dict, rec: dict, least: int = 2) -> dict:
     toks = norm(rec.get("sanad") or "").split()
     left = [a for a in range(n) if a not in hit.values()]
     absent = [a for a in left if _stands(toks, norm(own[a]["name"] or ""), 0) is None]
-    other = len(absent) >= 2 and len(miss) >= 3 and len(absent) >= len(hit)          # (another hadith's list, though the two end with the same Imam)
+    other = len(absent) >= 2 and len(miss) >= 3 and len(absent) >= len(hit) or absent and len(miss) >= 4 and len(hit) <= 1          # (another hadith's list, though the two end with the same Imam)
     keep = {}
     for a in left:                                                     # a man only the source has
         w = norm(own[a]["name"] or "").split()
@@ -694,6 +738,340 @@ def _with_head_imam(ch: dict, rec: dict) -> dict:
     ch["speaker"] = dict(kind="imam", raw=g["name"], term=g["term"], elem=len(ch["elems"]) - 1)
     ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
     return ch
+
+
+CITED_BASE = 490                     # the author of the k-th book an isnad opens with («كا، [الكافي] ، محمد بن يحيى …») is 490 + k: no other number moves
+_CB = json.load(open(os.path.join(os.path.dirname(__file__), "data", "cited_books.json"), encoding="utf-8"))
+_CITED_TITLES: Dict[tuple, Dict[str, str]] = {}      # title words -> {siglum or "": author}
+for _pid, _ts in _CB["titles"].items():
+    for _x in _ts:
+        _sig, _, _x = _x.rpartition(":")
+        for _y in {_x, re.sub(r"(?<= )و(?=ال)", "و ", _x)}:                      # («الخرائج والجرائح», also written «الخرائج و الجرائح»)
+            _CITED_TITLES.setdefault(tuple(norm(_y).split()), {})[norm(_sig)] = _pid
+_CITED_ALONE = {tuple(norm(x).split()) for x in _CB["alone"]}
+_CITED_SHORT = {norm("العياشي"): "noor:5629", norm("القمي"): "noor:3915"}      # (after another book: «في الكافي و العياشي عن …»)
+_CITED_LEN = max(len(k) for k in _CITED_TITLES)
+_CITED_LEAD = {norm(x) for x in ("و", "في", "وفي", "من", "ومن", "ما", "رواه", "روى", "وروى", "ورواه", "عن", "وعن", "كتاب", "وكتاب", "ثم", "أيضا", "وأيضا", "قال", "وقال", "الحديث", "نقلا")}
+_CITED_IN = {norm(x) for x in ("في", "وفي", "من", "ومن", "كتاب", "وكتاب", "عن", "وعن")}
+_BRACKET = re.compile(r"\s*([^\]\[،,:]{0,12})\s*[،,]?\s*[،,]?\s*\[([^\]]{2,60})\]\s*[،,:]?\s*(?:و(?=\s))?")
+
+
+_MARKS = "[\u064b-\u065f\u0670\u0640]*"
+_REF_BOOK = re.compile(r"([^\s(]+\s+)?[(\[]?\s*(?<![^\s(\[])(" + "|".join(_MARKS.join({"ي": "[يی]", "ك": "[كک]"}.get(x, x) for x in t) for t in ("الكافي", "التهذيب", "الفقيه", "الاستبصار"))
+                       + ")" + _MARKS + r"\s*[،,]?\s*\d+\s*[/:][\d\s/:]*\d(?:\s*رقم\s*\d+)?\s*\)?")
+
+
+def _refs_inside(sanad: str) -> List[Tuple[int, int, int, str, str]]:
+    """The books al-Wafi names inside an isnad, each with its place in the book: «… عن سعدان بن مسلم عن الفقيه ، 1/174/509 أبي بصير». (start, start of the title, end, the word before, title)."""
+    return [(m.start(), m.start(2), m.end(), norm(m.group(1) or "").strip(" ،,"), norm(m.group(2))) for m in _REF_BOOK.finditer(sanad)]
+
+
+def _without_refs(rec: dict) -> dict:
+    """The record with an isnad that can be read: the second and later books of al-Wafi out of it, «عن الفقيه ، 1/174/509 أبي بصير» = «عن أبي بصير», «… الخمسة التهذيب ، 1/36/36/7 الحسين عن
+    صفوان» = «… الخمسة و عن الحسين عن صفوان» (a new way begins)."""
+    s = rec.get("sanad") or ""
+    if rec.get("book") != "angel01361":
+        return rec
+    out, at = [], 0
+    for n, (a, t, b, before, _) in enumerate(_refs_inside(s)):
+        if n == 0 and len(norm(s[:t]).split()) < 3:
+            continue                                                             # (the first one stands before the isnad: ``_with_cited``)
+        nxt = norm(s[b:b + 40]).split()
+        t -= len(s[at:t]) - len(s[at:t].rstrip(" ([")) if s[at:t].rstrip()[-1:] in ("(", "[") else 0
+        out += [s[at:t], " " if before in (norm("عن"), "و", norm("وعن")) or not nxt or nxt[0] in _NO_NAME_NEXT or nxt[0] in _HE_SAID else " و عن "]
+        at = b
+    return dict(rec, sanad="".join(out) + s[at:]) if at else rec
+
+
+def cited_books(sanad: Optional[str]) -> List[Tuple[str, str]]:
+    """The books an isnad of a later compilation opens with, as [(title in normalised words, the author's id)]: «كا، [الكافي] ، محمد بن يحيى …» (the Bihar; the siglum says which
+    «الأمالي»), «في أصول الكافي محمد بن يحيى …», «الكافي عن العدة …» (data/cited_books.json). A title only counts at the very beginning: later in the isnad it is a reference."""
+    raw = strip_tags(sanad or "")
+    m = sanad_parse._LEAD_NO.match(raw)
+    raw = raw[m.end():] if m else raw
+    raw = re.sub(r"^\s*\[\s*\d+\s*\]\s*", "", raw)                               # («[154] كمال الدين: بإسناده إلى …»)
+    m = re.match(r"\s*(?:و\s+)?([^\s،,:]+)\s*[-–:،,]\s", raw)
+    marked = norm(m.group(1)) if m else None                                     # («3 - الاحتجاج - عن الزكي»: a mark after one word says that it is the book)
+    out: List[Tuple[str, str]] = []
+    at = 0
+    for _ in range(4):
+        m = _BRACKET.match(raw, at)
+        if not m:
+            break
+        sig, t = norm(m.group(1)).split(), tuple(norm(m.group(2)).split())
+        more = norm(raw[m.end():m.end() + 40]).split()
+        n = next((n for n in (3, 2, 1) if more[:1] and more[0][:1] == "ل" and t + tuple(more[:n]) in _CITED_TITLES), 0)
+        t += tuple(more[:n])                                                     # («[المجالس] للمفيد», «[الغيبة] للنعماني»)
+        by = _CITED_TITLES.get(t) or (_CITED_TITLES.get(t[1:]) if t and t[0] == norm("كتاب") else None) or {}
+        pid = next((by[x] for x in sig if x in by), by.get(""))
+        if pid:
+            out.append((" ".join(t), pid))
+        at = m.end()
+    if at:
+        return out
+    toks = [t.strip("،,:.") for t in norm(re.sub(r"^\s*\[\s*(\S{1,8})\s*\]", r"\1", raw)[:160]).split()]
+    toks = [t for t in toks if t]
+    while toks and re.search(r"\d", toks[0]):
+        toks = toks[1:]
+    i = 0
+    while i < min(5, len(toks)) and toks[i] in _CITED_LEAD:
+        i += 1
+    for n in range(min(_CITED_LEN, len(toks) - i), 0, -1):
+        t = tuple(toks[i:i + n])
+        by = _CITED_TITLES.get(t) or (_CITED_TITLES.get((norm("تفسير"),) + t[1:]) if t[0] == norm("تفسيره") else None)
+        if by and by.get("") and (t in _CITED_ALONE or n == 1 and t[0] == marked or i and toks[i - 1] in _CITED_IN or len(t) > 1):
+            out, j = [(" ".join(t), by[""])], i + n
+            while j + 1 < len(toks) and toks[j] == "و" and len(out) < 4:         # («في الكافي و العياشي عن الصادق»)
+                m = next((m for m in range(min(_CITED_LEN, len(toks) - j - 1), 0, -1) if (_CITED_TITLES.get(tuple(toks[j + 1:j + 1 + m])) or {}).get("") or m == 1 and toks[j + 1] in _CITED_SHORT), 0)
+                if not m:
+                    break
+                t = tuple(toks[j + 1:j + 1 + m])
+                out.append((" ".join(t), (_CITED_TITLES.get(t) or {}).get("") or _CITED_SHORT[t[0]]))
+                j += 1 + m
+            for _, _, _, _, t in _refs_inside(raw):                              # (al-Wafi: «الكافي ، 1/9/30/5 العدة عن التهذيب ، 1/3/139/6 أحمد …»)
+                pid = (_CITED_TITLES.get((t,)) or {}).get("")
+                if pid and all(pid != x for _, x in out):
+                    out.append((t, pid))
+            return out
+    return []
+
+
+_NO_NAME_NEXT = {norm(x) for x in ("أن", "أنه", "في", "وفي", "عن", "قال", "وقال", "روي", "وروي", "كلام", "حديث", "قوله", "ما", "من", "بإسناده", "مرفوعا", "رحمه", "باب", "خطبة", "دعاء", "نقلا")}
+_IN_IT = re.compile(r"^(?:و )?(?:فيه|باسناده|بإسناده|منه|ومنه)(?: |$)".replace("ي", "[یي]"))
+_KAFI_FROM = {names.written_key(norm(x)) for x in ("محمد بن يحيى", "عدة من أصحابنا", "علي بن إبراهيم", "الحسين بن محمد", "علي بن محمد", "أبو علي الأشعري", "حميد بن زياد", "محمد بن إسماعيل", "أحمد بن إدريس",
+                                                   "محمد بن أبي عبد الله", "أحمد بن مهران", "محمد بن الحسن وعلي بن محمد")}
+_CITES_ON = ("angel01904", "angel01912", "angel01407", "angel00978")       # (Nur al-thaqalayn, Kanz al-daqaiq: «في أصول الكافي محمد بن يحيى …», then «علي بن إبراهيم …», «وبإسناده إلى …» of the same book; the Bihar and the Awalim: only «ومنه …», «وفيه …»)
+
+
+def _cited_before(rec: dict, els: List[dict], far: int = 12) -> List[Tuple[str, str]]:
+    """The book of the hadith before, where these compilations go on in it without naming it again: «و فيه …», «و بإسناده إلى …», or an isnad that begins with a teacher
+    of al-Kulayni right after one of the Kafi."""
+    if rec.get("book") not in _CITES_ON or not rec.get("wid", "").startswith("v02:"):
+        return []
+    r, kafi = rec, False
+    for _ in range(far):
+        t = " ".join(x for x in norm(strip_tags(r.get("sanad") or "")).split() if not re.search(r"\d", x))
+        if not _IN_IT.match(t):
+            w = t.split()
+            if rec["book"] in ("angel01407", "angel00978") or not any(names.written_key(" ".join(w[:n])) in _KAFI_FROM for n in range(2, 6)):
+                return []
+            kafi = True
+        r = corpus.get(f"v02:{int(r['hid']) - 1}")
+        if not r or r.get("book") != rec["book"]:
+            return []
+        got = cited_books(r.get("sanad"))
+        if got:
+            return [] if len(got) > 1 or kafi and got[0][1] != "noor:5717" else got
+    return []
+
+
+def _with_cited(ch: dict, rec: dict) -> dict:
+    """The chain of a compilation with the author of the book it takes the hadith from, between the compiler and the first narrator: al-Majlisi | al-Kulayni | محمد بن يحيى. The place
+    is the book's title in the text, its person is sure. A piece of the title read as a narrator («اشی» and «خ الطوسی» out of «[تفسير العياشي]», «[الأمالي للشيخ الطوسي]») gives its
+    place to him. Not for Noor's isnads: their first man is the cited book's author already; not when the book's own author is he, or when he is named in the isnad."""
+    if ch.get("source") == "noor_slots" or rec.get("tradition") != "shia":
+        return ch
+    els = ch["elems"]
+    got = cited_books(rec.get("sanad"))
+    before = not got and _cited_before(rec, els)
+    got = got or before
+    if not got:
+        return ch
+    try:
+        late = float(rec.get("death") or 0) >= 500                                # (an early author's «في التوحيد» is a chapter, or a book of his own)
+    except (TypeError, ValueError):
+        late = False
+    who = set((authors.lookup(rec.get("author"), rec.get("death")) or {}).get("ids") or [])
+    if not late or who & {p for _, p in got}:
+        return ch
+    first = next((x for x, e in enumerate(els) if e.get("role") != "collector"), len(els))
+    seen, put = set(), []
+    for k, (title, pid) in enumerate(got):
+        if pid in seen:
+            continue
+        seen.add(pid)
+        put.append(_elem(CITED_BASE + k, title, None if not put else "و", exact=pid, raw=title, cited="before" if before else "here"))
+    words = " ".join(t for t, _ in got)
+    while first < len(els):                                                      # the title's own words, read as a man
+        e = els[first]
+        w = norm(e["name"] or "").split()
+        if not w or e.get("exact") or not (f" {' '.join(w)} " in f" {words} " or words.endswith(" ".join(w))):
+            break
+        put[0]["i"] = min(put[0]["i"], e["i"])
+        del els[first]
+    if first < len(els) and not els[first].get("exact"):                         # («للنعماني أحمد بن هوذة», «في إرشاد المفيد»: the title's end, or the title in more words)
+        w, tw = norm(els[first]["name"] or "").split(), words.split()
+        n = next((n for n in range(min(4, len(w) - 1), 0, -1) if tw[-n:] == w[:n] and w[0][:1] == "ل"), 0)
+        if n:
+            els[first]["name"] = els[first]["raw"] = " ".join(w[n:])
+        elif f" {words} " in f" {' '.join(w)} ":                                # («في مجمع البيان أن النبي», «في إرشاد المفيد الحسن بن محبوب»)
+            z = next(z for z in range(len(w)) if w[z:z + len(tw)] == tw) + len(tw)
+            rest = [t for t in w[z:] if not re.search(r"\d", t) and t not in BOOKISH]
+            if not rest or rest[0] in _NO_NAME_NEXT:                             # (else a man stands there: «التهذيب 1/29/247/5 الحسين»)
+                put[0]["i"] = min(put[0]["i"], els[first]["i"])
+                del els[first]
+            else:
+                els[first]["name"] = els[first]["raw"] = " ".join(rest)
+    if rec.get("book") == "angel01361" and len(put) > 1:                         # (al-Wafi: the first man is the first book's; the others' authors come in later, so they do not stand beside him)
+        put = put[1:] + put[:1]
+        put[0]["term"], put[-1]["term"] = None, "و"
+    els[first:first] = put
+    if (ch.get("speaker") or {}).get("elem") is not None:
+        ch["speaker"] = dict(ch["speaker"], elem=None)
+    ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
+    return ch
+
+
+def _names_an_imam(ch: dict) -> bool:
+    """Whether a place of the chain already stands for one of the fourteen."""
+    for e in ch["elems"]:
+        if e.get("role") == "collector":
+            continue
+        k = names.written_key(e["name"] or "")
+        if e.get("exact") in _INFALLIBLE_PIDS or e.get("imam_hint") or k in _WORDED_NAMES or k in IMAM_LINEAGE or k in IMAM_KUNYA_END or k in IMAM_TITLES or worded_imam(e["name"] or ""):
+            return True
+    return False
+
+
+_HE_SAID = {norm(x) for x in ("قال", "قالت", "يقول", "تقول", "حدثه", "أخبره", "حدثهم", "أخبرهم", "حدثته", "أخبرته", "كتب", "كان", "كانت")}
+
+
+def _with_asked(ch: dict, rec: dict) -> dict:
+    """The one the last narrator asked or heard, when the isnad column itself ends with him: «… عن معمر بن خلاد قال: سألت أبا الحسن الرضا عليه السلام يقول». (``_with_opening`` reads
+    the same words where they stand in the text.) Only behind the last man the chain has, and only when the chain names no Imam."""
+    if any(e.get("opening") for e in ch["elems"]):
+        return ch
+    imam = _names_an_imam(ch)                                          # (then only «عن جعفر بن محمد عن أبيه أن عليا قال», «أن جابر بن عبد الله قال»)
+    toks = norm(rec.get("sanad") or "").split()
+    own = [e for e in ch["elems"] if e.get("role") != "collector" and not e.get("in_text")]
+    where = anchor_elems(toks, own)
+    if own and not where.get(own[-1]["i"]):
+        return ch                                                      # (the source writes the last man otherwise: nobody knows where he stands)
+    tail = toks[where[own[-1]["i"]]["b"] if own else 0:]
+    while tail and own and tail[0] in sanad_parse.HONORIFIC | {norm("السلام"), norm("الله"), norm("عنه"), norm("عنهما"), "-"}:
+        tail = tail[1:]
+    if len(tail) < 2 or len(tail) > 40:
+        return ch
+    known = lambda n: names.is_written(names.written_key(n))
+    got = None
+    if tail[0] in (norm("أن"), norm("إلى")):
+        w = next((tail[1:q] for q in range(2, min(9, len(tail) + 1)) if q == len(tail) or tail[q] in _HE_SAID or tail[q] in sanad_parse.HONORIFIC and any(t in _HE_SAID for t in tail[q:q + 5])), None)
+        w = _after_an(w) if w else None
+        if w and names.is_written(names.written_key(" ".join(w))) and (len(w) > 1 or names.is_usual(names.written_key(w[0]))) and not not_a_narrator(" ".join(w)) \
+                and not sanad_parse._starts_with(w, sanad_parse.PROPHET) and w[0] not in _RELATIVE_WORDS and not sanad_parse.is_anon(" ".join(w)):
+            got = dict(name=" ".join(w), term=tail[0], imam=any(t in sanad_parse.IMAM_HON for t in tail[len(w) + 1:len(w) + 2]))
+    if imam and not got:
+        return ch
+    for j in range(len(tail) - 1) if not got else ():
+        v = tail[j][1:] if tail[j][:1] in ("و", "ف") and len(tail[j]) > 3 else tail[j]
+        if v in sanad_parse._OPEN_ANY or v == norm("قلت") or (v, tail[j + 1]) in sanad_parse._OPEN_IMAM:
+            got = sanad_parse.opening(" ".join(tail[j:]), known)
+            if got and (got["imam"] or j <= 3):
+                break
+            got = None
+    led = False
+    if not got and rec.get("tradition") == "shia" and not sanad_parse.prophet_ends(rec.get("sanad")):
+        g = sanad_parse.head_imam(" ".join(tail))
+        if g and g["measured"] and any(_may_be_named(e) for e in ch["elems"]):
+            got, led = dict(name=g["name"], term=g["term"], imam=True), g["share"] < 0.9
+    if not got:
+        return ch
+    k = names.written_key(got["name"])
+    bare = lambda x: x[:-1] if len(x) > 4 and x.endswith("ا") else x
+    if any(bare(k) == names.written_key(e["name"] or "") for e in ch["elems"]):
+        return ch                                                      # («عن مجاهد … سمعت مجاهدا»)
+    if any(k == names.written_key(e["name"] or "") or f" {k} " in f" {names.written_key(e['name'] or '')} " for e in ch["elems"] if e.get("role") != "collector"):
+        return ch
+    i = max((e["i"] for e in ch["elems"] if e["i"] < SKIP_BASE), default=-1) + 1
+    if i >= SKIP_BASE:
+        return ch
+    x = next((x for x, e in enumerate(ch["elems"]) if e.get("in_text")), len(ch["elems"]))
+    ch["elems"].insert(x, _elem(i, got["name"], got["term"], imam_hint=got["imam"], opening=True, asked=True, **({"led": True} if led else {})))
+    if got["imam"]:
+        ch["speaker"] = dict(kind="imam", raw=got["name"], term=got["term"], elem=None)
+    ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
+    return ch
+
+
+_ALL_OF_THEM = {norm(x) for x in ("جميعا", "معا", "كلاهما", "كلهم", "كليهما", "كلهما", "جميعهم", "قالا", "قالوا", "قال", "أنهما", "أنهم", "أنه", "أن", "رفعاه", "رفعه", "يرفعه", "بإسنادهما", "يحدثان", "المعنى")}
+
+
+def _with_partners(ch: dict, rec: dict, besides: Sequence[str] = ()) -> dict:
+    """The second man of «عن صفوان بن يحيى و فضالة بن أيوب عن العلاء», whom Noor's slot or hadith.ai's tag left out: a place at the same level (``par``), with the numbers of
+    ``_split_parallel``. Only a name the databases write, straight after a man of the chain, and followed by the isnad's next word or by one more such name."""
+    toks = norm(rec.get("sanad") or "").split()
+    if not any(t[:1] == "و" for t in toks):
+        return ch
+    els = ch["elems"]
+    where = anchor_elems(toks, [e for e in els if not (e.get("opening") or e.get("in_text"))])
+    spans = {x: (where[e["i"]]["a"], where[e["i"]]["b"]) for x, e in enumerate(els) if where.get(e["i"])}
+    if any(e.get("alts") for e in els):                                # (our own reading of «A و B» as one place: its words are both men's)
+        for x, e in enumerate(els):
+            if e.get("alts"):
+                s = _stands(toks, e["name"], where[e["i"]]["a"] if where.get(e["i"]) else 0)
+                if s:
+                    spans[x] = s
+    own = {names.written_key(e["name"] or "") for e in els} | set(besides)
+    short = ABBREV.get(rec.get("book")) or {}
+    taken = {e["i"] for e in els}
+    begins = {s[0] for s in spans.values()}
+    put = []
+    ends = lambda t, prev: sanad_parse.is_transmit(prev, t) or t in _ALL_OF_THEM or t in sanad_parse.HONORIFIC
+    for x, (_, j) in spans.items():
+        e = els[x]
+        if e["kind"] == "anon" or e.get("cited"):
+            continue
+        k, new = 0, []
+        while j < len(toks) and k < 6:
+            h = 0
+            while j < len(toks) and h < 5 and toks[j] in sanad_parse.HONORIFIC | {norm("الله"), norm("عنه"), norm("عنهما")} and (h or toks[j] in sanad_parse.HONORIFIC):
+                j, h = j + 1, h + 1
+            if j >= len(toks) or toks[j][:1] != "و":
+                break
+            lone = toks[j] == "و"
+            if not lone and (len(toks[j]) < 4 or names.is_usual(names.written_key(toks[j])) or toks[j] in sanad_parse._PROCLITIC):      # («وهب», «وكيع», «وعن»)
+                break
+            a = j + 1 if lone else j
+            b = a
+            while b < len(toks) and b - a < 9 and not (b > a and (toks[b] == "و" or toks[b][:1] == "و" and len(toks[b]) > 3 and not names.is_written(names.written_key(toks[b])) and names.is_written(names.written_key(toks[b][1:])))) \
+                    and not (ends(toks[b], toks[b - 1] if b else None) and not (toks[b] == norm("علي") and b > a and toks[b - 1] == norm("بن"))):
+                b += 1
+            w = toks[a:b]
+            if w and not lone:
+                w = [w[0][1:]] + w[1:]
+            key = names.written_key(" ".join(w))
+            several = len(w) == 1 and key in short                                # («عن الوشاء و الاثنان عن الوشاء»: ``_spell_out`` makes men of the word)
+            if not w or a in begins or several and key in own or not several and ( key in own or key in _NOBODY or w[0] in _RELATIVE_WORDS or not_a_narrator(" ".join(w)) or sanad_parse.is_anon(" ".join(w)) or sanad_parse.not_a_name(" ".join(w)) \
+                    or not (names.is_written(key) or len(w) >= 4 and norm("بن") in w and w[0] not in sanad_parse.NON_NAME and names.is_usual(names.written_key(w[0])) if len(w) > 1 else names.is_usual(key) and w[0] not in sanad_parse.NON_NAME) or ASK_WORDS & set(w)):
+                break
+            hon = b < len(toks) and toks[b] in sanad_parse.IMAM_HON
+            i = next((i for i in (range(PAR_BASE + 8 * e["i"] + k, PAR_BASE + 8 * e["i"] + 7) if 0 <= e["i"] <= 61 else range(SKIP_BASE + 100, CITED_BASE)) if i not in taken), None)
+            if i is None:
+                break
+            taken.add(i); own.add(key)
+            new.append(_elem(i, " ".join(w), "و", imam_hint=hon, raw=" ".join(w), par=e["i"], partner=True))
+            j, k = b, k + 1
+        z = j
+        while z < len(toks) and (toks[z] in _ALL_OF_THEM or toks[z] in sanad_parse.HONORIFIC or toks[z] in (norm("الله"), norm("عنهما"), norm("عنهم"), norm("عنه"))):
+            z += 1
+        nxt = next((els[y] for y in range(x + 1, len(els)) if y in spans), None)
+        if new and (z >= len(toks) or z > j or sanad_parse.is_transmit(toks[z - 1], toks[z])) and not (nxt and nxt["kind"] == "relative" and not nxt.get("exact")):     # («أحمد عن أبيه و علي عن أبيه»: whose father?)
+            e.setdefault("par", e["i"])
+            put.append((x, new))
+    for x, new in reversed(put):
+        els[x + 1:x + 1] = new
+    if put and (ch.get("speaker") or {}).get("elem") is not None:
+        ch["speaker"] = dict(ch["speaker"], elem=None)
+    return ch
+
+
+def _each_with_partners(chs: List[dict], rec: dict) -> List[dict]:
+    """Noor's several isnads of one hadith: often one for each man of a pair, so only a man none of them has is put in."""
+    if rec["corpus"] != "v02":
+        return chs
+    ks = {names.written_key(e["name"] or "") for ch in chs for e in ch["elems"]}
+    pids = {k for k in ks if k}
+    return [_with_partners(ch, rec, pids) for ch in chs]
 
 
 def _with_opening(ch: dict, rec: dict) -> dict:
@@ -752,13 +1130,14 @@ def chains_for(rec: dict) -> List[dict]:
             if n_in and len(ch) == 1 + n_in:           # the others are the isnads of its inner references («<wid>~k»)
                 ch = ch[:1]
         if ch:
-            return [_with_head_imam(_reread(ch[0], rec), rec)] if len(ch) == 1 and rec["corpus"] == "v02" else ch
+            return [_with_partners(_with_head_imam(_with_asked(_reread(ch[0], rec), rec), rec), rec)] if len(ch) == 1 and rec["corpus"] == "v02" else _each_with_partners(ch, rec)
     if rec["corpus"] == "v02":
         h = hadithai_chain(rec)
         if h:
-            return [_with_head_imam(_reread(_with_skipped(_with_opening(h, rec), rec), rec), rec)]
+            r = _without_refs(rec)
+            return [_with_cited(_with_partners(_with_head_imam(_with_asked(_reread(_with_skipped(_with_opening(h, r), r), r), r), r), r), rec)]
     t = text_chain(rec)
-    return [_with_head_imam(_with_opening(t, rec), rec) if rec["corpus"] == "v02" else t] if t else []
+    return [_with_cited(_with_partners(_with_head_imam(_with_asked(_with_opening(t, rec), rec), rec), rec), rec) if rec["corpus"] == "v02" else t] if t else []
 
 
 # ---------------------------------------------------------------------------
@@ -821,6 +1200,9 @@ def work_titles() -> set:
     return _WORKS
 
 
+_BOOK_OF_HIS_NAME = {"سليم بن قيس", "سليم بن قيس الهلالي", norm("سليم بن قيس"), norm("سليم بن قيس الهلالي")}      # (his book goes by his name; in an isnad it is he)
+
+
 def not_a_narrator(core: str) -> Optional[str]:
     """Why a place that reads as ``core`` is no narrator but a sentence or a quoted work: ``wording`` (it begins with a verb or a word of
     commentary: «دخلت على أبي عبد الله», «يدل على», «أخرج البخاري») or ``work`` (it is the title of a book). None for a name."""
@@ -852,7 +1234,7 @@ def not_a_narrator(core: str) -> Optional[str]:
     if toks[0][0] in "وف" and len(toks[0]) > 3 and toks[0][1:] in WORDING_START:
         return "wording"
     wk = _work_key(core)
-    if wk in work_titles() and not (len(wk.split()) == 1 and names.vocab().get(names.written_key(wk), 0) >= 20):
+    if wk in work_titles() and wk not in _BOOK_OF_HIS_NAME and not (len(wk.split()) == 1 and names.vocab().get(names.written_key(wk), 0) >= 20):
         return "work"                                         # (a one-word title that is also a name, «کامل», is a name)
     return None
 
@@ -2551,11 +2933,25 @@ _MUFID_WORDS = {norm(x) for x in ("الشيخ", "السعيد", "الإمام", 
 _AHMAD = "kg:488"
 
 
+_KAFI_SHORT = {norm("محمد"): "noor:5698", norm("علي"): "noor:3915"}
+
+
 def _said_here(rows) -> int:
     """What the text itself says of a name that is somebody else nearly everywhere: the book named beside «الطبرسي», «أبي» in the books of Ahmad b. Hanbal."""
     n = 0
     for ch, rec, places, ks in rows:
         toks = None
+        x = next((x for x, e in enumerate(ch["elems"][:-1]) if e.get("cited") and e["exact"] == "noor:5717"), None)      # («الكافي محمد عن أحمد …»: al-Fayd's and al-Majlisi's short names of al-Kulayni's teachers)
+        e = ch["elems"][x + 1] if x is not None else None
+        if e is not None and e["kind"] == "name" and not e.get("exact"):
+            w = [t for t in norm(e["name"] or "").split() if not re.search(r"\d", t) and t not in BOOKISH]
+            pid = _KAFI_SHORT.get(w[0]) if len(w) == 1 else None
+            if pid == "noor:3915" and (norm((ch["elems"][x + 2]["name"] if x + 2 < len(ch["elems"]) else "") or "").split() or [""])[0] == norm("سهل"):
+                pid = "noor:4219"                                                # («علي عن سهل»: Ali b. Muhammad Allan)
+            if pid:
+                e.pop("sugg", None)
+                e["auto"] = dict(id=pid, rule="abbreviation", n=1, tot=1, src="abbreviation", prec=0.98)
+                n += 1
         for i, e in enumerate(places):
             if e["kind"] == "name" and not e.get("exact") and norm(e.get("clean") or e["name"] or "") in (norm("السيد"), norm("سيد")) and (e.get("auto") or e.get("sugg") or {}).get("id", _NOOR_OF_KEY["mahdi"]) in (_NOOR_OF_KEY["mahdi"], _MURSHID):
                 for y in ("auto", "sugg"):
@@ -2720,10 +3116,10 @@ def _spell_out(chains: Sequence[dict], wits: Sequence[dict]) -> int:
         for j, e in enumerate(ch["elems"]):
             w = [t for t in norm(e["name"] or "").split() if not re.search(r"\d", t)]
             cases = ab.get(names.written_key(" ".join(w[-1:]))) if w and e.get("role") != "collector" and not e.get("exact") and (len(w) == 1 or norm(w[0]) in BOOKISH) else None
-            if not cases or PAR_BASE + 8 * e["i"] + 7 >= ADDED_BASE:
+            if not cases or PAR_BASE + 8 * e["i"] + 7 >= ADDED_BASE and not e.get("partner"):
                 out.append(e)
                 continue
-            first = len(w) > 1 or not any(x.get("role") != "collector" and x["kind"] in ("name", "relative", "anon") and
+            first = len(w) > 1 or e.get("partner") or not any(x.get("role") != "collector" and x["kind"] in ("name", "relative", "anon") and
                                           [t for t in norm(x["name"] or "").split() if not re.search(r"\d", t) and t not in BOOKISH] for x in ch["elems"][:j])
             pv, nx = ch["elems"][j - 1] if j else None, ch["elems"][j + 1] if j + 1 < len(ch["elems"]) else None
             nk = names.written_key(nx["name"] or "") if nx else ""
@@ -2738,7 +3134,7 @@ def _spell_out(chains: Sequence[dict], wits: Sequence[dict]) -> int:
                 out.append(e)
                 continue
             taken = {x["i"] for x in ch["elems"]}
-            free = [n for n in range(PAR_BASE + 8 * e["i"], PAR_BASE + 8 * e["i"] + 7) if n not in taken]         # («الخمسة ومحمد»: the parallel split's numbers)
+            free = [n for n in (range(PAR_BASE + 8 * e["i"], PAR_BASE + 8 * e["i"] + 7) if e["i"] <= 61 else range(SKIP_BASE + 100, CITED_BASE)) if n not in taken]         # («الخمسة ومحمد»: the parallel split's numbers)
             for k, pid in enumerate(case["ids"][:1 + len(free)]):
                 x = dict(e, cands=[], kind="name", auto=dict(id=pid, rule="abbreviation", n=1, tot=1, src="abbreviation", prec=0.96), abbrev=True)
                 for y in ("group", "clean", "parts", "frag", "span", "span_auto"):
@@ -3940,10 +4336,12 @@ def _name_in_wording(chains: Sequence[dict]) -> int:
     n = 0
     for ch in chains:
         els = ch["elems"]
-        for j, e in enumerate(els):
+        for j, e in enumerate(list(els)):
             if e["kind"] != "name" or e.get("exact") or e.get("role") == "collector" or e.get("alts") or e.get("hai"):
                 continue
+            j = next(x for x, y in enumerate(els) if y is e)
             t = norm(e["name"] or "").split()
+            also, told = [], None
             if not 2 <= len(t) <= 40 or names.is_written(names.written_key(" ".join(t))):
                 continue
             got, kind = None, "name"
@@ -3954,6 +4352,10 @@ def _name_in_wording(chains: Sequence[dict]) -> int:
                 got, kind = t[:1], "relative"
             elif q and names.is_written(names.written_key(" ".join(t[:q]))) and t[0] not in _THEN_TEXT and not not_a_narrator(" ".join(t[:q])) and (q > 1 or names.is_usual(names.written_key(t[0]))):
                 got = t[:q]
+                r = _after_an(t[q + 1:]) if t[q] in (norm("أن"), norm("إن")) else []      # («عبيد الله بن عبد الله أن ابن عباس قال»: the next narrator)
+                if r and len(r) <= 8 and names.is_written(names.written_key(" ".join(r))) and (len(r) > 1 or names.is_usual(names.written_key(r[0]))) and not not_a_narrator(" ".join(r)) \
+                        and not sanad_parse._starts_with(r, sanad_parse.PROPHET) and r[0] not in _RELATIVE_WORDS:
+                    told = r
             elif not q:
                 q = next((q for q in range(1, min(6, len(t) - 1)) if t[q] not in _BEFORE_NAME or t[q + 1] == norm("بن")), 0)       # («في تفسير علي بن إبراهيم»: his name, no preposition)
                 rest = t[q:]
@@ -3965,6 +4367,16 @@ def _name_in_wording(chains: Sequence[dict]) -> int:
                 r = [norm("ابن")] + t[q + 1:] if t[q] == norm("بن") else t[q:]
                 got = next((list(x) for x in _COLLECTORS if q and tuple(r[:len(x)]) == x), None)
                 kind = "name"
+                r = r[len(got):] if got else []
+                while r and len(also) < 6:
+                    y = next((y for y, z in enumerate(r[:5]) if z[:1] == "و"), None)     # («وأبو نعيم في الطب والديلمي»)
+                    if y is None:
+                        break
+                    r = r[y + 1:] if r[y] == "و" else [r[y][1:]] + r[y + 1:]
+                    x = next((x for x in _COLLECTORS if tuple(r[:len(x)]) == x), None)
+                    if x and list(x) != got and list(x) not in also:
+                        also.append(list(x))
+                    r = r[len(x):] if x else r[1:]
             if not got:
                 continue
             k = names.written_key(" ".join(got))
@@ -3976,6 +4388,12 @@ def _name_in_wording(chains: Sequence[dict]) -> int:
             e["name"], e["kind"] = " ".join(got), kind
             for y in ("clean", "parts", "frag", "clean0", "k0"):
                 e.pop(y, None)
+            if also and 0 <= e["i"] <= 61:
+                e["par"] = e["i"]
+                els[j + 1:j + 1] = [_elem(PAR_BASE + 8 * e["i"] + z, " ".join(x), "و", raw=" ".join(x), par=e["i"], partner=True) for z, x in enumerate(also)]
+            if told and 0 <= e["i"] <= 61:
+                els[j + 1:j + 1] = [_elem(PAR_BASE + 8 * e["i"], " ".join(told), norm("أن"), raw=" ".join(told), imam_hint=bool(e.get("imam_hint")))]
+                e["imam_hint"] = False
             n += 1
     return n
 

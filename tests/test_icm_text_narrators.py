@@ -272,7 +272,7 @@ def test_the_name_comes_out_of_the_dropped_words(monkeypatch):
     assert out(n("عنه أنه")) == [(n("عنه أنه"), "name")]                     # points back
     assert out(n("وأخرج الحاكم وصححه")) == [(n("الحاكم"), "name")]
     assert out(n("أخرج بن السني")) == [(n("ابن السني"), "name")]
-    assert out(n("روينا في سنن أبي داود والترمذي")) == [(n("أبي داود"), "name")]
+    assert out(n("روينا في سنن أبي داود والترمذي")) == [(n("أبي داود"), "name"), (n("الترمذي"), "name")]
     assert out(n("وروى بسند معتبر")) == [(n("وروى بسند معتبر"), "name")]
 
 
@@ -330,3 +330,142 @@ def test_a_chain_read_anew_is_put_in_whole(tmp_path):
     assert n["read anew"] == 1
     assert [r[0] for r in c.execute("select i from chain_narrator order by seq")] == [1, 3, 4]
     assert c.execute("select count(*) from chain_narrator_before57").fetchone()[0] == 2      # the old ones are kept
+
+
+# --- identify 60: whom the isnad column itself names and the chain lacked ------------------------------------------------------------------------------
+
+def _chain(names, source="hadithai"):
+    from icm import identity
+    els = [identity._elem(0, "مؤلف", None, kind="collector", role="collector")]
+    return dict(source=source, speaker=None, flags=[], elems=els + [identity._elem(k + 1, sp.norm(n), "عن", "relative" if n == "أبيه" else "name") for k, n in enumerate(names)])
+
+
+def _names(ch):
+    return [e["name"] for e in ch["elems"][1:]]
+
+
+def test_the_books_an_isnad_opens_with():
+    from icm.identity import cited_books as f
+    assert f("4 - كا، [الكافي] ، عَنْ مُحَمَّدِ بْنِ يَحْيَى") == [(sp.norm("الكافي"), "noor:5717")]
+    assert f("79 - ما، [الأمالي للشيخ الطوسي ] ، الحسين بن إبراهيم عن محمد بن وهبان")[0][1] == "noor:5102"
+    assert f("3 - لي، [الأمالي] ، أبي عن سعد")[0][1] == "noor:5507"            # the siglum says which Amali
+    assert f("3 - [الأمالي] ، أبي عن سعد") == []                                # without it nobody knows
+    assert f("5 - جا، [المجالس] للمفيد ، أحمد بن الوليد عن أبيه")[0][1] == "noor:5604"
+    assert [p for _, p in f("كا، [الكافي] ، فس، [تفسير القمي] ، الحسين بن محمد")] == ["noor:5717", "noor:3915"]
+    assert f("و في أصول الكافي محمد بن يحيى عن أحمد")[0][1] == "noor:5717"
+    assert f("الكافي العدة عن أحمد")[0][1] == "noor:5717"
+    assert f("محمد بن يحيى عن أحمد، و رواه في الكافي") == []                    # a reference, not the source
+    assert f("محمد بن علي في كتاب التوحيد عن أبيه") == []                       # his name stands there
+
+
+def test_the_author_of_the_cited_book_is_a_place():
+    from icm import identity
+    rec = dict(tradition="shia", author="مجلسی", death=1110, wid="v02:1", sanad="4 - كا، [الكافي] ، عن محمد بن يحيى عن ابن عيسى")
+    got = identity._with_cited(_chain(["محمد بن يحيى", "ابن عيسى"]), rec)["elems"]
+    assert [(e["i"], e["exact"]) for e in got] == [(0, None), (identity.CITED_BASE, "noor:5717"), (1, None), (2, None)]
+    ch = identity._with_cited(_chain(["اشی", "أبي بصير"]), dict(rec, sanad="42 - شي، [تفسير العياشي ] ، عن أبي بصير"))      # a piece of the title was read as a man
+    assert [(e["i"], e["exact"]) for e in ch["elems"][1:]] == [(1, "noor:5629"), (2, None)]
+    assert len(identity._with_cited(_chain(["محمد بن يحيى"]), dict(rec, death=329))["elems"]) == 2      # an early book does not cite
+    assert len(identity._with_cited(_chain(["محمد بن يحيى"], "noor_slots"), rec)["elems"]) == 2         # Noor counts him already
+
+
+def test_the_one_asked_at_the_end_of_the_isnad(all_known):
+    from icm import identity
+    f = lambda ns, s, t="shia": _names(identity._with_asked(_chain(ns), dict(sanad=s, tradition=t)))
+    assert f(["معمر بن خلاد"], "عن معمر بن خلاد قال: سألت أبا الحسن الرضا عليه السلام يقول")[-1] == sp.norm("أبا الحسن الرضا")
+    assert f(["نافع"], "عن نافع أن ابن عمر قال", "sunni") == [sp.norm("نافع"), sp.norm("ابن عمر")]
+    assert f(["نافع"], "عن نافع أن رسول الله قال", "sunni") == [sp.norm("نافع")]
+    assert f(["مجاهد"], "عن مجاهد قال: سمعت مجاهدا يقول", "sunni") == [sp.norm("مجاهد")]
+    assert f(["عامر بن سعد"], "أن عامرا أخبره أن أباه قال", "sunni") == [sp.norm("عامر بن سعد")]        # he is written otherwise: nobody knows where he stands
+
+
+def test_the_second_man_of_a_pair(all_known):
+    from icm import identity
+    f = lambda ns, s: [(e["i"], e["name"], e.get("par")) for e in identity._with_partners(_chain(ns), dict(sanad=s))["elems"][1:]]
+    n = sp.norm
+    assert f(["صفوان بن يحيى", "العلاء"], "عن صفوان بن يحيى و فضالة بن أيوب عن العلاء") == [(1, n("صفوان بن يحيى"), 1), (identity.PAR_BASE + 8, n("فضالة بن أيوب"), 1), (2, n("العلاء"), None)]
+    assert len(f(["زرارة", "أبي جعفر"], "عن زرارة و محمد بن مسلم و بكير بن أعين عن أبي جعفر")) == 4
+    assert len(f(["صفوان", "العلاء"], "عن صفوان و عن فضالة عن العلاء")) == 2                      # another way of the isnad
+    assert len(f(["أحمد", "أبيه"], "عن أحمد و علي بن إبراهيم عن أبيه")) == 2                       # whose father?
+
+
+def test_the_first_man_a_tagger_left_out(all_known):
+    from icm import identity
+    got = identity._with_skipped(_chain(["قتادة"]), dict(sanad="17294 عن معمر، عن قتادة، قال"))
+    assert _names(got) == [sp.norm("معمر"), sp.norm("قتادة")]
+
+
+def test_a_chain_that_keeps_its_places_takes_the_cited_author(tmp_path):
+    cols = "hrow,aid,i,seq,src,role,kind,name,clean,k,term,pid,tier,rule,score,cand,cand_tier,flag,how"
+    row = lambda i, seq, name, pid, rule=None, term="عن": (7, "a", i, seq, "hadithai", "narrator", "name", name, name, name, term, pid, "exact", rule, None, None, None, None, None)
+    dst, out = tmp_path / "h.sqlite", tmp_path / "part"
+    out.mkdir()
+    for f, rows in ((dst, [row(0, 0, "مؤلف", "noor:9"), row(1, 1, "زید", "noor:1"), row(2, 2, "عمرو", "noor:2")]),
+                    (out / "shard0.sqlite", [row(0, 0, "مؤلف", "noor:9"), row(490, 1, "الکافی", "noor:5717", "book_cited"), row(1, 2, "زید", "noor:1")])):
+        c = sqlite3.connect(f)
+        c.execute(f"create table chain_narrator ({cols})")
+        c.execute("create table chain_narrator_meta (k primary key, v)")
+        c.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", rows)
+        c.commit()
+    cn.merge_skipped(str(out), str(dst), log=lambda *a: None)
+    assert [r[0] for r in sqlite3.connect(dst).execute("select i from chain_narrator order by seq")] == [0, 490, 1, 2]
+
+
+def test_better_for_the_first_man_after_the_cited_author(monkeypatch):
+    from icm import identity
+    cite = (490, "name", "noor:2137", "exact", "book_cited")
+    assert cn.better(("ابی", "relative", "noor:1", "auto", "father_by_teacher"), ("ابی", "relative", "noor:2", "auto", "derived"), cite, None)
+    assert not cn.better(("ابی", "relative", "noor:1", "auto", "gpt_research"), ("ابی", "relative", "noor:2", "auto", "derived"), cite, None)
+    monkeypatch.setattr(identity, "_label", lambda p: {"noor:1": "عبد الله بن شريك العامري", "noor:2": "المفضل بن عمر الجعفي"}[p])
+    assert cn.better(("المفضل بن عمر", "name", "noor:1", "auto", "name"), ("المفضل بن عمر", "name", "noor:2", "auto", "clear_lead"), None, None)
+    assert not cn.better(("المفضل بن عمر", "name", "noor:2", "auto", "name"), ("المفضل بن عمر", "name", "noor:1", "auto", "clear_lead"), None, None)
+
+
+def test_a_man_named_at_the_end_though_an_imam_is_in_the_chain(all_known):
+    from icm import identity
+    f = lambda ns, s: _names(identity._with_asked(_chain(ns), dict(sanad=s, tradition="shia")))
+    n = sp.norm
+    assert f(["جعفر بن محمد", "أبيه"], "عن جعفر بن محمد عن أبيه - عليهما السلام - أن عليا - عليه السلام - قال")[-1] in (n("علي"), n("عليا"))
+    assert f(["عطاء بن يسار"], "عن عطاء بن يسار، أن أبا سعيد الخدري")[-1] in (n("أبو سعيد الخدري"), n("أبي سعيد الخدري"), n("أبا سعيد الخدري"))
+
+
+def test_a_man_left_out_inside_the_chain(all_known):
+    from icm import identity
+    f = lambda ns, s: _names(identity._with_partners(identity._with_skipped(_chain(ns), dict(sanad=s)), dict(sanad=s)))
+    n = sp.norm
+    assert identity.not_a_narrator("سليم بن قيس") is None                      # (his book goes by his name)
+    assert f(["أبان", "أمير المؤمنين"], "عن أبان، عن سليم بن قيس، عن أمير المؤمنين") == [n("أبان"), n("سليم بن قيس"), n("أمير المؤمنين")]
+    assert f(["الحسين بن سعيد", "معاوية بن عمار"], "عن الحسين بن سعيد عن ابن أبي عمير و حماد و صفوان بن يحيى عن معاوية بن عمار")[:3] == [
+        n("الحسين بن سعيد"), n("ابن أبي عمير"), n("حماد")]
+
+
+def test_the_man_glued_to_the_reference_stays():
+    from icm import identity
+    rec = dict(tradition="shia", author="فیض کاشانی", death=1091, wid="v02:1", sanad="11 التهذيب ، 1/29/247/5 الحسين عن صفوان")
+    got = identity._with_cited(_chain(["11 التهذيب 1/29/247/5 الحسين", "صفوان"]), rec)["elems"]
+    assert [e["name"] for e in got[2:]] == [sp.norm("الحسين"), sp.norm("صفوان")]
+
+
+def test_the_second_book_of_al_wafi(all_known):
+    from icm import identity
+    s = "24643-15 ( الكافي 204:3) الحسين بن محمد ، عن أحمد بن إسحاق ، عن ( الفقيه 174:1 رقم 509) أبي بصير ، عن أبي عبد الله"
+    assert [p for _, p in identity.cited_books(s)] == ["noor:5717", "noor:" + identity._CITED_TITLES[(sp.norm("الفقيه"),)][""].partition(":")[2]]
+    read = lambda s: " ".join(sp.norm(identity._without_refs(dict(book="angel01361", sanad=s))["sanad"]).split())
+    assert read(s).endswith(sp.norm("عن أحمد بن إسحاق عن أبي بصير عن أبي عبد الله"))
+    assert read("3 الكافي ، 1/4/179/5 الخمسة التهذيب ، 1/36/36/7 الحسين عن صفوان").endswith(sp.norm("الخمسة و عن الحسين عن صفوان"))
+    assert identity._without_refs(dict(book="angel01407", sanad=s))["sanad"] == s
+
+
+def test_an_ordinal_before_a_name(all_known):
+    from icm import identity
+    assert identity._skipped_name(dict(kind="name", name="السادس و الستون ابن أبي الحديد", raw=""))[0] == sp.norm("ابن أبي الحديد")
+
+
+def test_more_ways_to_name_the_book():
+    from icm import identity
+    f = lambda s: [p for _, p in identity.cited_books(s)]
+    assert f("[154] كمال الدين: بإسناده إلى عبد الله بن الفضل الهاشمي") == ["noor:5507"]
+    assert f("3 - الاحتجاج - عن الزكي عليه السلام") == f("6 - المحاسن ، عن أبيه")[:0] + ["noor:562"]
+    assert f("16 - يج، [الخرائج و الجرائح] ، روت عائشة") == f("1 - الخرائج والجرائح ، روي")
+    assert f("و في من لا يحضره الفقيه : و قال الصادق") == ["noor:5507"]
+    assert f("3 - عن أبي بصير عن أبي عبد الله") == []
