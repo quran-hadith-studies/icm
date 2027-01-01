@@ -177,6 +177,15 @@ def read(keys: Sequence[str], rows: List[tuple], given: Optional[List[List[Place
     return None if out == [plain] and not dropped else (out, dropped)
 
 
+def without_words(keys: Sequence[str], rows: List[tuple], words: set) -> List[tuple]:
+    """A record of several hadiths (routes.whole): words of a text that stand in the list as no narrators («الميت يعذب») hide where the next isnad begins, and are left out. Elsewhere they stay: some are men."""
+    bare = [r for r in rows if (r[0], r[1]) not in words]
+    head = next((z for z, r in enumerate(bare) if r[5] != "collector" and not 490 <= r[1] < 500), len(bare))
+    if len(bare) == len(rows) or len(bare) - head < 3:
+        return rows
+    return bare if routes.whole(keys, [r[2] for r in bare], [r[3] for r in bare], head, near) else rows
+
+
 def _plain(rows: List[tuple]) -> List[int]:
     g: List[int] = []
     for z, r in enumerate(rows):
@@ -219,10 +228,13 @@ def _part(args: Tuple[int, int]) -> Tuple[list, Counter]:
     row = next(places, None)
     for h, hid, sanad, matn in texts:
         chains: Dict[str, List[tuple]] = {}
+        words: set = set()
         while row is not None and row[0] <= h:
             if row[0] == h:
                 a = row[1].partition("#")[2]
                 chains.setdefault(a, []).append((a, row[2], row[3] or row[8] or "", row[4], row[5], row[6]))
+                if row[7] == "frag":
+                    words.add((a, row[2]))
             row = next(places, None)
         if not chains:
             continue
@@ -237,6 +249,8 @@ def _part(args: Tuple[int, int]) -> Tuple[list, Counter]:
             rows = chains[a]
             if a == "t" and given and len(chains) > 1:
                 rows, gone = one_list(keys, chains, given)
+            if words:
+                rows = without_words(keys, rows, words)
             r = read(keys, rows, given if a == "t" else None)
             if r is None:
                 if not gone or a != "t":

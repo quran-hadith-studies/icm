@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from icm.build import chain_narrators as C, glued, ifta, jawami, lead, mended, missed, paths, picked, rezwan, rijal, steps, wording
+from icm.build import chain_narrators as C, conventions, glued, ifta, jawami, lead, mended, merged, missed, opener, paths, picked, regained, rezwan, rijal, steps, wording
 
 ROWS = [(1, "v02:70#t", 1, 1, "عياله الحديث علي بن ابراهيم", None, "none", "open:x", .1, None), (1, "v02:70#t", 2, 2, "ابیه", None, "none", "open:y", None, "h"), (1, "v02:70#t", 3, 3, "النوفلي", "noor:1379", "auto", "r", None, None),
         (2, "v02:71#t", 1, 1, "ابو عبد الله", "noor:2107", "auto", "r", None, None), (2, "v02:71#t", 2, 2, "ابیه", "noor:5485", "auto", "father_of_prev", .9, "w"), (2, "v02:71#t", 3, 3, "الاصل احمد", None, "none", "open:z", None, None)]
@@ -51,7 +51,7 @@ def test_every_later_step_comes_back(db, tmp_path, monkeypatch):
     f = lambda name, d: (tmp_path / name).write_text(json.dumps(d)) and str(tmp_path / name)
     monkeypatch.setattr(glued, "DATA", f("g.json", DATA))
     monkeypatch.setattr(rijal, "DATA", f("r.json", dict(men=["kg:8"], places={"v02:71#t": [[3, "الاصل احمد", 0, 5, "page"]]})))
-    assert steps.order() == [glued, ifta, jawami, rijal, rezwan, lead, missed, picked, mended, paths, wording]
+    assert steps.order() == [glued, ifta, jawami, rijal, rezwan, lead, missed, picked, mended, paths, opener, wording, regained, conventions, merged]
     rijal.run(db, None, log=lambda *a: None)
     assert _rows(db)[2, 3] == ("kg:8", "suggested", "rijal")
     glued.run(db, None, log=lambda *a: None)

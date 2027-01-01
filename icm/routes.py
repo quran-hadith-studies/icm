@@ -36,6 +36,12 @@ def places(keys: Sequence[str], names: Sequence[str]) -> List[Optional[Tuple[int
     return at
 
 
+def at_of(keys: Sequence[str], names: Sequence[str], j: int) -> int:
+    """The word at which the ``j``-th name stands (0: not found)"""
+    p = places(keys, names)[j]
+    return p[0] if p else 0
+
+
 def _glued(keys: Sequence[str], a: int, name: str) -> bool:
     """Is a «و» glued to the name that stands at ``a`` («ومحمد بن رمح»)?"""
     w = fill.words(name)
@@ -97,6 +103,33 @@ def arranged(keys: Sequence[str], names: Sequence[str], who: Sequence[Optional[o
     return list(range(head)) + sorted((j for j in range(head, n) if j not in twice), key=lambda j: pos[j - head])
 
 
+_PROPHET = _N("النبي", "رسول", "نبي")
+_TELLS = (_TELL | _N("قثنا", "أبنا", "ثناه", "نبأنا")) - _N("أنا")              # («أنا»: also "I")
+_TOLD_ME = _N("حدثني", "أخبرني", "أنبأني")
+
+
+def whole(keys: Sequence[str], names: Sequence[str], who: Sequence[Optional[object]], head: int, near: Callable[[object, object], int]) -> List[int]:
+    """Where a new hadith with an isnad of its own begins: some records hold several («… عن عمر عن النبي قال إن الميت يعذب … حدثنا أبو خيثمة حدثنا يحيى …», 168200035300). Between two names stand the Prophet,
+    his words, and «حدثنا»; and the man behind it is one from whom the compiler (or the first men of the isnads before) is known to narrate, or the words are long."""
+    at = places(keys, names)
+    out: List[int] = []
+    for j in range(head + 1, len(names)):
+        a, b = at[j - 1], at[j]
+        if a is None or b is None:
+            continue
+        gap = keys[a[1]:b[0]]
+        if len(gap) < 3 or gap[-1] not in _TELLS or _marked(gap[-3:]) or not any(t in _PROPHET for t in gap[:-1]):
+            continue
+        x, y = who[j - 1], who[j]
+        first = y is not None and (y in {who[q] for q in [head] + out} or any(who[h] is not None and near(who[h], y) for h in range(head)))
+        said = gap[-2] in _SAID                                         # («صاحب رسول الله قال حدثنا عمار»: the same isnad goes on)
+        if first and not (said and len(gap) < 20) and not (gap[-1] in _TOLD_ME and said):
+            out.append(j)
+        elif y is not None and not said and gap[-1] not in _TOLD_ME and len(gap) >= 15 and not (x is not None and near(x, y) >= 3):
+            out.append(j)
+    return out
+
+
 def split(keys: Sequence[str], names: Sequence[str], who: Sequence[Optional[object]], head: int, near: Callable[[object, object], int], beside: Sequence[bool] = ()) -> Optional[List[List[int]]]:
     """``keys``: the text's words (fill.keys_of); ``names`` / ``who``: the chain's places in order, their written names and persons (None: open); the first ``head`` of them are the compiler and the
     authors he quotes; ``near(student, teacher)``: how often the one narrates from the other elsewhere; ``beside``: the place stands beside the one before it («A و B»).
@@ -104,6 +137,15 @@ def split(keys: Sequence[str], names: Sequence[str], who: Sequence[Optional[obje
     n = len(names)
     if n - head < 3:
         return None
+    new = whole(keys, names, who, head, near)
+    if new:                                                             # each isnad read for itself
+        out: List[List[int]] = []
+        for a, b in zip([head] + new, new + [n]):
+            idx = list(range(head)) + list(range(a, b))
+            lo = at_of(keys, names, a)
+            sub = split(keys[lo:] if lo else keys, [names[q] for q in idx], [who[q] for q in idx], head, near, [q < len(beside) and beside[q] and q != a for q in idx])
+            out += [[idx[q] for q in r] for r in sub] if sub else [idx]
+        return out
     at = places(keys, names)
     too = _heard_too(keys, at, names, who, head)
     if too is not None:

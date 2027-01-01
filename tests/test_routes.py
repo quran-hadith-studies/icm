@@ -135,3 +135,92 @@ def test_wording_goes_out_of_the_list_and_comes_back(db):
     assert row() == ("frag", wording.RULE)
     wording.run(db, {}, Q)
     assert row() == ("none", "open:no_candidate")
+
+
+def test_a_record_of_several_hadiths_is_several_isnads():
+    text = "حدثنا يزيد حدثنا سعيد عن قتادة عن عمر عن النبي قال إن الميت يعذب في قبره ما نيح عليه حدثنا أبو خيثمة حدثنا يحيى عن نافع عن عمر عن النبي قال الميت يعذب ببكاء أهله حدثنا أبو خيثمة حدثنا شعبة عن قتادة"
+    names = ["مؤلف", "يزيد", "سعيد", "قتاده", "عمر", "ابو خيثمه", "يحيي", "نافع", "عمر", "ابو خيثمه", "شعبه", "قتاده"]
+    near = {("مؤلف", "ابو خيثمه"): 9}
+    assert roads_of(text, names, near=near, head=1) == [["مؤلف", "يزيد", "سعيد", "قتاده", "عمر"], ["مؤلف", "ابو خيثمه", "يحيي", "نافع", "عمر"], ["مؤلف", "ابو خيثمه", "شعبه", "قتاده"]]
+    same = "حدثنا يزيد حدثنا القرشي صاحب رسول الله قال حدثنا عمار عن سعد"                        # (one isnad: he only is called the Prophet's companion)
+    assert roads_of(same, ["مؤلف", "يزيد", "القرشي", "عمار", "سعد"], near={("مؤلف", "عمار"): 5}, head=1) is None
+
+
+def test_the_man_with_whom_the_text_opens(db):
+    from icm.build import opener
+    data = dict(men=["kg:77"], added={"v02:70#t": [[4, "زيد", 1, "عمر", "عمر", 0, 9, 0]]})
+    assert opener.run(db, data, Q)["added"] == 1
+    last = lambda: sqlite3.connect(db).execute("select i, pid, tier, rule from chain_narrator order by seq desc limit 1").fetchone()
+    assert last() == (1750, "kg:77", "suggested", "opener")
+    opener.run(db, {}, Q)
+    assert last()[0] == 4
+
+
+def test_a_narrator_dropped_as_wording_comes_back(db):
+    from icm.build import regained
+    c = sqlite3.connect(db)
+    i, was = c.execute("select i, name from chain_narrator order by seq desc limit 1").fetchone()
+    c.execute("update chain_narrator set name='صلیت الی جنب بن عمر', tier='frag', rule='wording', pid=null where i=?", (i,)); c.commit()
+    row = lambda: c.execute("select name, k, pid, tier, rule from chain_narrator where i=?", (i,)).fetchone()
+    before = row()
+    data = {"ifta_regained": dict(men=["kg:78"], places={"v02:70#t": [[i, "صلیت الی جنب بن عمر", "بن عمر", "ابن عمر", 0, 5]]})}
+    assert regained.run(db, data, Q)["named"] == 1
+    assert row() == ("بن عمر", "ابن عمر", "kg:78", "suggested", "ifta_regained")
+    assert regained.run(db, data, Q)["named"] == 1                       # (once more: the same)
+    regained.run(db, {"ifta_regained": {}}, Q)
+    assert row() == before
+
+
+def test_the_copies_of_a_hadith_say_who_a_name_is(db):
+    from icm.build import merged
+    c = sqlite3.connect(db)
+    i, k = c.execute("select i, k from chain_narrator where role='narrator' order by seq desc limit 1").fetchone()
+    row = lambda: c.execute("select pid, tier, rule from chain_narrator where i=?", (i,)).fetchone()
+    say = lambda ours, who, kind: {"copies": dict(men=[who], places={"v02:70#t": [[i, k, ours, 0, 800, kind]]})}
+    c.execute("update chain_narrator set pid='kg:5', tier='auto', rule='ctx3' where i=?", (i,)); c.commit()
+    assert merged.run(db, say("kg:5", "kg:78", 1), Q)["other"] == 1      # another man than ours: a suggestion
+    assert row() == ("kg:78", "suggested", "merged")
+    assert merged.run(db, say("kg:5", "kg:78", 1), Q)["other"] == 1      # (once more: the same)
+    assert merged.run(db, say("kg:6", "kg:78", 1), Q)["gone"] == 1       # our rules name someone else since: left alone
+    assert row() == ("kg:5", "auto", "ctx3")
+    c.execute("update chain_narrator set tier='suggested' where i=?", (i,)); c.commit()
+    assert merged.run(db, say("kg:5", "kg:5", 0), Q)["same"] == 1
+    assert row() == ("kg:5", "auto", "merged_same")
+    c.execute("update chain_narrator set tier='exact', rule=null where i=?", (i,)); c.commit()
+    assert merged.run(db, say("kg:5", "kg:78", 1), Q)["gone"] == 1       # a hand tag is never touched
+
+
+def test_the_copies_add_a_man_and_a_commentary_its_author(db):
+    from icm.build import conventions, merged
+    c = sqlite3.connect(db)
+    rows = lambda: c.execute("select i, pid, tier, rule from chain_narrator order by seq").fetchall()
+    before = rows()
+    i, k = c.execute("select i, k from chain_narrator where role='narrator' order by seq desc limit 1").fetchone()
+    new = {"new": dict(men=["kg:91"], added={"v02:70#t": [[i, k, 1, "امير المومنين", "امير المومنين", 0, 800, 0]]})}
+    assert merged.run(db, new, Q)["added"] == 1
+    assert rows() == before + [(1800, "kg:91", "suggested", "merged_added")]
+    merged.run(db, {}, Q)
+    assert rows() == before
+    book = "commentary"
+    if "book" not in [r[1] for r in c.execute("pragma table_info(hadith)")]:
+        c.execute("alter table hadith add column book text")
+    c.execute("update hadith set book=? where id='70'", (book,))
+    c.execute("insert into chain_narrator(hrow, aid, i, seq, name, k, pid, tier, role) values (1,'v02:70#t',0,0,'شارح','شارح','wiki:1','exact','collector')"); c.commit()
+    before = rows()
+    say = dict(books={book: dict(text_of="الكافي", author="noor:5717", name="محمد بن يعقوب الكليني", where="all")})
+    assert conventions.run(db, say, Q)["added"] == 1
+    assert rows() == [before[0], (490, "noor:5717", "suggested", "book_base")] + before[1:]
+    conventions.run(db, dict(books={}), Q)
+    assert rows() == before
+
+
+def test_words_between_two_isnads_do_not_hide_the_border():
+    from icm import fill
+    from icm.build import roads
+    keys = fill.keys_of("", "حدثنا يزيد عن عمر عن النبي قال إن الميت يعذب في قبره ما نيح عليه حدثنا أبو خيثمة حدثنا يحيى عن عمر")
+    rows = [("t", 0, "مؤلف", "M", None, "collector")] + [("t", i, n, p, None, "narrator") for i, n, p in ((1, "يزيد", "Y"), (2, "عمر", "U"), (3, "الميت يعذب", None), (4, "ابو خيثمه", "X"), (5, "يحيي", "Q"), (6, "عمر", "U"))]
+    roads._near = {("M", "X"): 9}
+    assert [r[1] for r in roads.without_words(keys, rows, {("t", 3)})] == [0, 1, 2, 4, 5, 6]
+    roads._near = {}
+    short = [r for r in rows if r[1] < 4]
+    assert roads.without_words(keys, short, {("t", 3)}) == short

@@ -380,6 +380,13 @@ RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل»
              "unnamed_imam": "a saying with «عليه السلام» but no name: the Imam of the whole book, or the one two of heading, section and the hadith before agree on; a suggestion",
              "wording_word": "no narrator: words of the text («یجلس», «رکعتی الفجر»); none of them stands where names stand in all the texts (icm/build/wording.py, data/wording_places.json)",
              "mended": "another man than the rules gave: the author's book is named with him, or the years of the men around him forbid the other (icm/build/mended.py); open where nobody fits",
+             "ifta_regained": "dropped as wording before; the Ifta's «جامع السنة» names a man there and his name stands in the words (build/regained.py)",
+             "regained": "dropped as wording before; the words are a name, or a name behind «ذكر», «حدث», «دخلت على» …, and both neighbours know him (build/regained.py)",
+             "merged": "the nearly identical copies of the hadith have another man, or one where we had nobody, at the same place of the same isnad, tagged there by hand (an open name: also our own sure man of a copy); a suggestion (icm/build/merged.py)",
+             "merged_added": "a new place: a hand-tagged, nearly identical copy of the hadith has him, and his name stands in our words at that place (icm/build/merged.py); a suggestion",
+             "book_base": "a new place: the book is a commentary, and he is the author of the book whose isnads it repeats (icm/build/conventions.py, data/book_conventions.json); a suggestion",
+             "merged_same": "our suggestion, and a hand-tagged copy of the hadith has the same man at the same place (icm/build/merged.py)",
+             "opener": "a new place: the text opens with him («أن عمر سئل …») where the isnad stops; the verb is one with which the Ifta counts him as a narrator, and the last man narrates from him elsewhere (icm/build/opener.py); a suggestion",
              "ifta_path": "a new place: the Ifta's «جامع السنة» has him on a path of the same hadith and his name stands in our text there (icm/build/paths.py); a suggestion",
              "picked": "several men fit the name: the chooser that learned from the known places and a language model name the same one, and the years allow him "
                        "(icm/build/picked.py, data/picked_names.json); a suggestion. The others who are possible: chain_narrator_maybe",

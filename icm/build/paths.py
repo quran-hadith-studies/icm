@@ -21,16 +21,16 @@ def load(path: Optional[str] = None) -> dict:
     return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 
 
-def take_out(c: sqlite3.Connection) -> int:
+def take_out(c: sqlite3.Connection, rule: str = RULE) -> int:
     n = 0
-    for hrow, aid, seq, rid in c.execute("select hrow, aid, seq, rowid from chain_narrator where rule=? order by hrow, aid, seq desc", (RULE,)).fetchall():
+    for hrow, aid, seq, rid in c.execute("select hrow, aid, seq, rowid from chain_narrator where rule=? order by hrow, aid, seq desc", (rule,)).fetchall():
         c.execute("delete from chain_narrator where rowid=?", (rid,))
         c.execute("update chain_narrator set seq=seq-1 where hrow=? and aid=? and seq>?", (hrow, aid, seq))
         n += 1
     return n
 
 
-def put_in(c: sqlite3.Connection, data: Optional[dict] = None) -> Dict[str, int]:
+def put_in(c: sqlite3.Connection, data: Optional[dict] = None, rule: str = RULE, base: int = BASE) -> Dict[str, int]:
     data = load() if data is None else data
     n = dict(added=0, gone=0, beside=0)
     if not data:
@@ -40,7 +40,7 @@ def put_in(c: sqlite3.Connection, data: Optional[dict] = None) -> Dict[str, int]
     for aid, new in data["added"].items():
         m = _AID.match(aid)
         if m and m.group(1) in hrow:
-            for x, y in ifta._add(c, hrow[m.group(1)], aid, new, data["men"], RULE, BASE).items():
+            for x, y in ifta._add(c, hrow[m.group(1)], aid, new, data["men"], rule, base).items():
                 n[x] += y
     return n
 

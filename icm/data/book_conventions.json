@@ -1,0 +1,85 @@
+{
+ "note": "What holds in one book only: one entry a book, by its code. «text_of» / «author» / «name»: the book is a commentary, its isnads are those of another book, whose author stands between the commentator and the first narrator. «where»: all = every isnad of the book; copies = only hadiths whose family holds a hadith of that author (the commentary quotes other books too). «seen»: how it was checked. Used by icm/build/conventions.py.",
+ "books": {
+  "rezwan39370": {
+   "title": "مرآة العقول، المجلسي",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "all",
+   "seen": "15,189 of 15,665 hadiths have their al-Kafi original in the family; 14 of the rest read: all al-Kafi"
+  },
+  "rezwan36790": {
+   "title": "شرح أصول الكافي، المازندراني",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "94%"
+  },
+  "rezwan36830": {
+   "title": "الحاشية على أصول الكافي، النائيني",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "93%"
+  },
+  "rezwan36650": {
+   "title": "شرح أصول الكافي، صدر المتألهين",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "72%"
+  },
+  "rezwan36600": {
+   "title": "التعليقة على أصول الكافي، الميرداماد",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "95%"
+  },
+  "rezwan37230": {
+   "title": "الهدايا لشيعة أئمة الهدى، مجذوب التبريزي",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "93%; 319 of 401 name him already"
+  },
+  "rezwan37260": {
+   "title": "الدر المنظوم، علي العاملي",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "77%"
+  },
+  "rezwan36870": {
+   "title": "الشافي في شرح الكافي، خليل القزويني",
+   "text_of": "الكافي",
+   "author": "noor:5717",
+   "name": "محمد بن يعقوب الكليني",
+   "where": "copies",
+   "seen": "80%"
+  },
+  "rezwan39530": {
+   "title": "كشف الأسرار في شرح الاستبصار، الجزائري",
+   "text_of": "الاستبصار",
+   "author": "noor:5102",
+   "name": "محمد بن الحسن الطوسي",
+   "where": "copies",
+   "seen": "87%"
+  },
+  "rezwan39560": {
+   "title": "نور البراهين، الجزائري (شرح التوحيد)",
+   "text_of": "التوحيد",
+   "author": "noor:5507",
+   "name": "محمد بن علي بن بابويه الصدوق",
+   "where": "copies",
+   "seen": "94%"
+  }
+ }
+}
