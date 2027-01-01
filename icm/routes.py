@@ -48,6 +48,19 @@ def joined(keys: Sequence[str], names: Sequence[str]) -> List[bool]:
     return [False] + [bool(at[j - 1] and at[j] and (at[j - 1][1] == at[j][0] and _glued(keys, at[j][0], names[j]) or keys[at[j - 1][1]:at[j][0]] == ["و"])) for j in range(1, len(names))]
 
 
+_TOLD = {fill.akey(norm(y)): norm(y) for y in (
+    "حدثنا", "حدثني", "أخبرنا", "أخبرني", "أنبأنا", "أنبأني", "ثنا", "نا", "أنا", "أنبأ", "أرنا", "ثني", "قثنا", "ثناه", "حدثناه", "أخبرناه", "حدثتنا", "حدثتني", "أخبرتنا", "أخبرتني", "حدثه", "أخبره",
+    "حدثهم", "أخبرهم", "حدثته", "أخبرته", "حدثاه", "حدثوه", "فحدثني", "فحدثنا", "فأخبرني", "فأخبرنا", "سمع", "سمعت", "سمعنا", "عن", "عمن", "أن")}
+_NOT_TOLD = _N("ح", "و", "من")
+
+
+def told(gap: Sequence[str]) -> Optional[str]:
+    """The word that makes the second of two names the first one's source («مسلم بن يسار أن عمر بن الخطاب»), when no «و» and no new road stands between them; None: they may well stand side by side."""
+    if not 0 < len(gap) <= 4 or any(t in _NOT_TOLD or t[:1] == "و" for t in gap):
+        return None
+    return next((_TOLD[t] for t in reversed(gap) if t in _TOLD), None)
+
+
 def arranged(keys: Sequence[str], names: Sequence[str], who: Sequence[Optional[object]], head: int) -> Optional[List[int]]:
     """The places in the text's order, when the stored list is out of it («… وكيع عن عمر بن ذر ح يحيى بن جعفر وكيع …» with a place put in too early) or holds one man twice where the text
     names him once; None: the list is in order, or the text does not say."""

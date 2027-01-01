@@ -87,3 +87,22 @@ def test_a_man_who_cannot_be_meant_gives_way_and_comes_back(db):
     assert rows()[3] == ("kg:8", "suggested", "mended") and rows()[4] == (None, "none", "mended") and rows()[1] == ("kg:1", "auto", "r")
     mended.run(db, {}, Q)
     assert rows()[3] == ("kg:3", "auto", "r") and rows()[4] == ("kg:4", "auto", "r")
+
+
+def test_a_man_told_of_by_the_one_before_him_does_not_stand_beside_him(tmp_path):
+    k = lambda x: fill.keys_of(x, "")
+    assert routes.told(k("أن")) == "ان" and routes.told(k("يحدث أن")) == "ان" and routes.told(k("قثنا")) == "قثنا"
+    assert not any(routes.told(k(x)) for x in ("و", "وعن", "ح وحدثنا", "وحدثنا", "عليه السلام و", ""))
+    f = str(tmp_path / "h.sqlite")
+    c = sqlite3.connect(f)
+    c.execute("create table hadith(id text, sanad text, matn text)")
+    c.execute("create table chain_narrator(hrow, aid, i, seq, k, clean, name, term, role, flag, pid, tier)")
+    c.execute("insert into hadith values('1', 'حدثنا مالك عن مسلم بن يسار الجهني، أن عمر بن الخطاب وعثمان', '')")
+    c.executemany("insert into chain_narrator values(1, 'v02:1#t', ?, ?, ?, null, ?, ?, 'narrator', ?, ?, 'auto')", [
+        (1, 1, "مالك", "مالك", "حدثنا", None, "a"), (2, 2, "مسلم بن يسار الجهني", "مسلم بن يسار الجهني", "عن", "par", "b"),
+        (548, 3, "عمر بن الخطاب", "عمر بن الخطاب", "و", "par", "c"), (549, 4, "عثمان", "عثمان", "و", "par", "d")])
+    c.commit()
+    c.close()
+    for _ in range(2):
+        roads.run(f, data={}, log=lambda *_: None, workers=1)
+        assert [r[0] for r in sqlite3.connect(f).execute("select term from chain_narrator order by seq")] == ["حدثنا", "عن", "ان", "و"]

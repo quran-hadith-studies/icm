@@ -3,6 +3,7 @@ are more than one road («حدثنا أ حدثنا ب ح وحدثنا ج حدث�
 
     chain_road(hrow, aid, n, seq, src, i, g)    road ``n`` of chain ``aid``: its places (``src``, ``i``) in order; equal ``g`` = side by side («A و B»); n = -1: a place that is the same words again
 
+Before that, the word between two names that were cut out of one written piece is set right (``_terms_part``: «مسلم بن يسار الجهني، أن عمر بن الخطاب» was stored as «مسلم و عمر»).
 They come from (1) the words between the names (icm/routes.py), and (2) where the Ifta's «جامع السنة» has the paths of the same hadith (external/icm/ifta/ifta_more.json) and (1) says otherwise, from those.
 A chain begun in the isnad and ended in the text («… زيد بن أبي أنيسة | أن عبد الحميد … أخبره عن مسلم بن يسار») is one: (2) says so."""
 from __future__ import annotations
@@ -33,6 +34,28 @@ def _pairs_part(args: Tuple[int, int]) -> Counter:
         if prev and prev[0] == h and prev[1] == a and p and prev[2] and t != "و" and h not in many and i < 490 and p != prev[2]:
             out[prev[2], p] += 1
         prev = (h, a, p)
+    return out
+
+
+def _terms_part(args: Tuple[int, int]) -> List[tuple]:
+    """Names cut out of one written piece got «و» between them, whatever stands there: where the text has «أن», «قثنا» … the second is the first one's source. -> the places' true word"""
+    lo, hi = args
+    c = sqlite3.connect(f"file:{_db}?mode=ro", uri=True)
+    out = []
+    for (h,) in c.execute("select distinct hrow from chain_narrator where hrow between ? and ? and term = 'و' and role = 'narrator' and flag like '%par%'", (lo, hi)).fetchall():
+        keys = fill.keys_of(*(x or "" for x in c.execute("select sanad, substr(matn, 1, 6000) from hadith where rowid = ?", (h,)).fetchone()))
+        chains: Dict[str, List[tuple]] = {}
+        for r in c.execute("select aid, i, coalesce(k, clean, name), term, role, flag from chain_narrator where hrow = ? order by aid, seq", (h,)):
+            chains.setdefault(r[0], []).append(r)
+        for aid, rows in chains.items():
+            at = routes.places(keys, [r[2] or "" for r in rows])
+            for j in range(1, len(rows)):
+                r, a, b = rows[j], at[j - 1], at[j]
+                if r[3] != "و" or r[4] != "narrator" or rows[j - 1][4] != "narrator" or "par" not in (r[5] or "").split(",") or not a or not b or routes._glued(keys, b[0], r[2] or ""):
+                    continue
+                t = routes.told(keys[a[1]:b[0]])
+                if t:
+                    out.append((t, h, aid, r[1]))
     return out
 
 
@@ -245,6 +268,11 @@ def run(db: Optional[str] = None, data: Optional[dict] = None, log=print, worker
     parts = [(a, a + size - 1) for a in range(1, top + 1, size)]
     n: Counter = Counter()
     count: Counter = Counter()                                           # student, teacher -> how often they are neighbours, in the isnads that hold one road
+    told = [x for got in list(_all(_terms_part, parts, workers)) for x in got]
+    c.executemany("update chain_narrator set term = ? where hrow = ? and aid = ? and i = ? and term = 'و'", told)
+    c.commit()
+    n["«و» that is «أن», «حدثنا» …"] = len(told)
+    log(f"[{time.time() - t0:4.0f}s] {len(told)} places stand after the man before them, not beside him")
     for x in _all(_pairs_part, parts, workers):
         count.update(x)
     _near = dict(count)
