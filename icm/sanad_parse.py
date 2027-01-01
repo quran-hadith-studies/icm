@@ -98,6 +98,43 @@ def _starts_with(toks: List[str], phrases: List[str]) -> bool:
     return any(s == p or s.startswith(p + " ") for p in phrases)
 
 
+_ROUND = re.compile(r"\(([^()\[\]]{0,400})\)|\[([^()\[\]]{0,400})\]")
+_TOLD_IN = {norm(x) for x in ("عن", "حدثنا", "حدثني", "أخبرنا", "أخبرني", "أنبأنا", "أنبأني", "ثنا", "سمعت")}
+_OTHER_COPY = {norm(x) for x in ("خ", "خ ل", "ل", "نسخة", "ظ", "صح")}      # (a bracket that gives another manuscript's reading)
+
+
+_BOOKS_AT_END = re.compile(r"(?:\s*-\s*(?:كا|يب|صا|يه|فقيه|ئل|ك|مع|ن|ل|ثو|سن|ير|كش|جش))+\s*$")      # («( عن عمار - يب )»: only the Tahdhib has him; Jami' ahadith al-Shi'a)
+
+
+def _brackets(raw: str) -> str:
+    """The isnad without its brackets («[بجاد]», «(خ ل)»), but not without the men who stand in them. «عن محمد ، [عن مخول] بن ذكوان»: a bracket that begins with a word of telling is part of
+    the isnad. In a commentary the isnad itself stands in brackets and the words between them explain it («أبو حنيفة، ( عن عاصم، عن أبي بردة ) أو بريدة، وهو عامر بن عبد الله …»): when more
+    words of telling stand inside than outside, the brackets are the isnad."""
+    if raw.count("(") == raw.count(")") + 1 and raw.rfind("(") > raw.rfind(")") and (norm(raw[raw.rfind("(") + 1:]).split() or [""])[0] in _TOLD_IN:
+        raw += ")"                                                     # (the hadith's text begins inside the last bracket; «( حم د ك عن أبي ذر» begins with books and stays as it is)
+    told, out, at, first = [], [], 0, None
+    for m in _ROUND.finditer(raw):
+        w = norm(m.group(1) or m.group(2) or "").split()
+        while w and w[0] in ("و", "ف", "قال", "ثم"):
+            w = w[1:]
+        square = m.group(1) is None                                    # («[حدثنا] أحمد», «أحمد بن [محمد عن] الحسين», «عباس بن [سهل بن] سعد»: the editor fills a hole of the manuscript)
+        if w and not _OTHER_COPY & set(w) and (w[0].lstrip("و") in _TOLD_IN and (square or len(w) > 1) or square and w[-1] in _TOLD_IN | {"بن"}):
+            out.append(raw[at:m.start()]); at = m.end(); told.append(m)
+            first = m.start() if first is None else first
+    if not told:
+        return _PAREN.sub(" ", raw)
+    outside = norm(" ".join(out + [raw[at:]])).split()
+    text = lambda m: _BOOKS_AT_END.sub("", m.group(1) or m.group(2))
+    inside = " ".join(map(text, told))
+    n_in, n_out = (sum(t.lstrip("و") in _TOLD_IN or t in _TOLD_IN for t in x) for x in (norm(inside).split(), outside))
+    if n_in > n_out and all(m.group(1) is not None for m in told) and (len(told) > 1 or n_in > 1 or len(outside) > 6):
+        head = raw[:first]                                             # («أبو حنيفة، ( عن عاصم …»: who tells it; a long text before the bracket is commentary)
+        return f"{_PAREN.sub(' ', head) if len(norm(head).split()) <= 5 else ' '} {inside}"
+    for m in reversed(told):
+        raw = f"{raw[:m.start()]} {text(m)} {raw[m.end():]}"
+    return _PAREN.sub(" ", raw)
+
+
 def parse(text: str) -> dict:
     flags: List[str] = []
     raw = text or ""
@@ -108,10 +145,10 @@ def parse(text: str) -> dict:
         raw = raw[m.end():]
     quoted = None
     m = _SIGLA.match(raw)
-    if m:
+    if m and not (_TOLD_IN | {"و" + x for x in _TOLD_IN}) & set(norm(raw[:m.end()]).split()):      # («عن ابن عباس [رضي الله عنهما]», «[حدثنا] أحمد»: the isnad, no title)
         quoted = m.group(2).strip()
         raw = raw[m.end():]
-    raw = _PAREN.sub(" ", raw)
+    raw = _brackets(raw)
     toks = norm(raw).split()
     # split into segments at transmission terms
     segs: List[Dict] = []

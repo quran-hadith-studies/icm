@@ -212,11 +212,56 @@ def two_men(keys: Sequence[str], w: List[str]) -> Optional[Tuple[int, int]]:
     return None
 
 
-def uncovered(toks: Sequence[str], spans: Sequence[Optional[Tuple[int, int]]], held: Sequence[str], follows=lambda x, y: True, stands: Sequence[str] = (), books: Sequence[int] = ()) -> List[dict]:
+_SONS = _N("ابني", "ابنا", "ابنى", "أبناء", "أخوي")
+_LIST_ENDS = _N("قالا", "قالوا", "جميعا", "كلاهما", "كلهم", "معا", "قال", "قالت", "يقولان", "يقولون", "أنهما", "أنهم")
+_NO_PIECE = _N("يقال", "هو", "هي", "النبي", "رسول", "الرسول", "جبريل", "جبرئيل", "ميكائيل", "فلان", "أبيه", "جده", "عمه", "أخيه", "أمه", "أبوه", "أخوه", "رجل", "سنة", "لفظه", "حفظه", "سنده", "غير", "اللفظ", "كتابه", "أصله")
+
+
+_EVERYONE = {akey(norm(y)) for y in ("بن", "أبو", "أم", "عبد", "الله", "محمد", "أحمد", "علي", "الحسن", "الحسين", "عبيد", "جعفر", "موسى", "عيسى", "إبراهيم", "يحيى")}
+_OTHERS = _N("غيره", "غيرهم", "غيرهما", "جماعة", "آخرون", "آخرين")
+
+
+def _built(w: Sequence[str]) -> bool:
+    """Built like a name, of words names are made of, though nobody has written it so («غالب بن هذيل», «سلم بن رزين»). Only trusted in a list the isnad itself closes (``listed``)."""
+    v = names.vocab()
+    return 3 <= len(w) <= 9 and (w[1] in IBN or w[0] in KUNYA and w[2] in IBN) and w[-1] not in NO_END and not any(
+        re.search(r"\d", t) or t in CITES or t in _HON or t in SAID or t in TOLD or t in _NO_PIECE or t in _NOT_IN_A_NAME and not _ali(w, q) or t not in IBN | KUNYA and v.get(names.written_key(t), 0) < 10
+        for q, t in enumerate(w))
+
+
+def listed(toks: Sequence[str], a: int, b: int, conj: bool) -> List[Tuple[int, int, str]]:
+    """[(from, to, first word)] of the men of a list that fills the words a..b to its end: «[زرارة] و بكير ابني أعين و الفضيل بن يسار و محمد بن مسلم و بريد بن معاوية كلهم عن». Every piece must be a name
+    the databases write or built like one; one piece that is not, and the list is nobody's ([]: the words are read one by one, as before). ``conj``: the list goes on after a man of the chain."""
+    out, q = [], a
+    if conj and not (toks[a] == "و" or toks[a][:1] == "و"):
+        return []
+    while q < b:
+        glued = toks[q] != "و" and toks[q][0] == "و" and len(toks[q]) > 3 and (q > a or conj)
+        s = q + 1 if toks[q] == "و" else q
+        if s >= b:
+            return out if out else []                                      # («… و», and then the chain's next man)
+        z = s + 1
+        while z < b and not (toks[z] == "و" or toks[z][0] == "و" and len(toks[z]) > 3 and not names.is_usual(names.written_key(toks[z])) and (toks[z][1:] in _OTHERS or _known([toks[z][1:]], True) or _known([toks[z][1:]] + list(toks[z + 1:z + 3]), False) or _built([toks[z][1:]] + list(toks[z + 1:z + 3])))):
+            z += 1
+        w = [toks[s][1:] if glued else toks[s]] + list(toks[s + 1:z])
+        end = next((x for x in range(1, len(w)) if w[x] in _SONS), len(w))
+        w = w[:end]
+        if w and w[0] in _OTHERS and len(w) == 1:                  # («… و غيرهم عن»)
+            q = z
+            continue
+        if not (_known(w, True) or _long(w) or _built(w)) or w[0] in _NO_PIECE:
+            return []
+        out.append((s, s + end, w[0]))
+        q = z
+    return out
+
+
+def uncovered(toks: Sequence[str], spans: Sequence[Optional[Tuple[int, int]]], held: Sequence[str], follows=lambda x, y: True, stands: Sequence[str] = (), books: Sequence[int] = (), lost=lambda x, y: []) -> List[dict]:
     """[{a, b, name, after, term, how, and}] in the text's order. ``spans``: where the places stand (None: nowhere), ``held``: their written keys; ``follows(x, y)``: may a man be put
     between the places number x and y (not when the source wrote a man of its own there under another name); ``stands``: names of ``held`` that were
     found at other words, so that a man beside another («عن أبي جعفر و أبي عبد الله … عن المفضل عن أبي عبد الله») is not taken for them; ``books``: the places that are the cited book («عقاب الأعمال: ابن المتوكل
     عن محمد العطار»)."""
+    # ``lost(x, y)``: [(place, name)] of the men between two places whose names stand nowhere in the text so
     n = len(toks)
     cover = [None] * n
     for x, s in enumerate(spans):
@@ -237,6 +282,32 @@ def uncovered(toks: Sequence[str], spans: Sequence[Optional[Tuple[int, int]]], h
             e += 1
         a, b = q, e
         q = e
+        at = cover[a - 1] if a else None                                   # a whole list, closed by the isnad's next word
+        told = bool(a) and bare(toks[a - 1], TOLD) and not any(bare(x, _ASK_OF) for x in toks[max(0, a - 8):a - 1])
+        if (told or at is not None and at not in books and spans[at][0] and (bare(toks[spans[at][0] - 1], TOLD) or toks[spans[at][0] - 1] == "و" or toks[spans[at][0]][:1] == "و") and not any(bare(x, _ASK_OF) for x in toks[max(0, spans[at][0] - 8):spans[at][0]])) \
+                and (b >= n and told or b < n and (bare(toks[b], TOLD) or toks[b] in _LIST_ENDS or cover[b] is not None and toks[b - 1] == "و")):
+            men = listed(toks, a, b, not told)
+            if men and (not told or len(men) > 1):
+                x = max((i for i, sp in enumerate(spans) if sp and sp[1] <= men[0][0]), key=lambda i: spans[i][1], default=None)
+                y = min((i for i, sp in enumerate(spans) if sp and sp[0] >= men[-1][1]), key=lambda i: spans[i][0], default=None)
+                his = {}                                                   # a man of the source's under another name («زرارة بن أعين» for «زرارة و بكير ابني أعين») is one of the list's
+                gone = lost(x, y)
+                for m, h in gone:
+                    j = next((j for j, (f, t, head) in enumerate(men) if j not in his and {akey(head), *map(akey, toks[f + 1:t])} & set(words(h)) - _EVERYONE), None)
+                    if j is not None:
+                        his[j] = m
+                    elif not (b >= n - 1 and bool(_HON & set(norm(h).split()))):      # (an Imam the text names after the isnad)
+                        men = []
+                if men and (gone or follows(x, y)):
+                    x = his.get(0, x)
+                    for j, (f, t, head) in enumerate(men):
+                        if j in his:
+                            continue
+                        name = " ".join([head] + list(toks[f + 1:t])); k = names.written_key(name)
+                        if k and not any(k == h or min(len(k), len(h)) > 3 and (f" {k} " in f" {h} " or f" {h} " in f" {k} ") for h in (held if told and not j else held - stands)):
+                            held.add(k); held_anon.add(norm(name))
+                            out.append(dict(a=f, b=t, name=name, after=x, before=y, term="و" if j or not told else toks[a - 1], kind="name", how="pair list" if j or not told else "list", imam=b < n and toks[b] in sanad_parse.IMAM_HON))
+                    continue
         # the men in it, one after the other («و مندل بن علي و جرير بن عبد الحميد»)
         while a < b:
             lead = toks[a - 1] if a else ""

@@ -31,7 +31,7 @@ from collections import Counter, defaultdict
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from narrators.common import STOP, bare, name_tokens
-from . import authors, bare as in_words, config, corpus, fill, hadithai, names, narrator_versions, neighbours, rawi, sanad_parse, widefit
+from . import authors, bare as in_words, config, corpus, fill, hadithai, names, narrator_versions, neighbours, rawi, sanad_parse, story, widefit
 from .build import corpus_ctx
 from .text import norm, strip_tags, token_offsets, tokens
 
@@ -550,6 +550,36 @@ def _unread_name(e: dict) -> Optional[str]:
     return " ".join(toks) if 2 <= len(toks) <= 9 and _LOOKS_LIKE_A_NAME & set(toks) and not not_a_narrator(e["name"]) and not ASK_WORDS & set(toks) else None
 
 
+_TOLD_BY = {norm(x) for x in ("عن", "حدثنا", "حدثني", "أخبرنا", "أخبرني", "أنبأنا", "أنبأني", "ثنا", "سمعت", "سمع")}
+_AFTER_NAME = {norm(x) for x in ("يحدث", "يحدثنا", "يقول", "يذكر", "يخبر", "معنعنا", "أنه", "جميعا", "كلاهما", "إجازة", "المذكور", "أيضا", "مرفوعا", "يرفعه", "رفعه", "مسندا", "يروي", "يرويه", "إملاء", "يحكي", "قراءة")}
+_NO_MAN = {norm(x) for x in ("حاضر", "الأربعين", "السلف", "الفطحية", "الشيوخ", "الخاصة", "العامة", "مشايخه", "رجاله", "غيره", "الثقة", "الثقات", "كتاب", "حديث", "خط", "تفسير", "مسند", "قول", "قوله", "ذلك", "هذا",
+                             "النبي", "الرسول", "رسول", "آل", "الكشف", "الخصائص", "المحاسن", "مصباح", "باب", "صلاة", "الصلاة", "فتنة", "مثل", "بعض", "معنى", "الناس", "أهل", "القوم", "قوم", "بن", "ابن", "أبي", "أبو", "أبا", "أباه", "أو", "ذكر", "وذكر", "ما", "لك", "كل", "أحد", "أحدهما", "جليس", "فلان", "صاحب", "هو", "وهو", "يعني")}
+
+
+def _told_between(p: List[dict], j: int) -> Optional[str]:
+    """A name nobody knows that the isnad itself proves to be a man («عن ثابت بن أبي صخرة عن الرعلي عن علي بن أبي طالب»): he stands behind a word of telling and somebody tells it from him, and
+    both neighbours are names. One word counts when it is a nisba («الرعلي») or a word the databases' names are made of («بزرج»); more words when each is one of these.
+    Words that only follow a name («محمد معنعنا», «خلاسا يحدث») are taken off. He stays an open place."""
+    e = p[j]
+    told = lambda x: (norm(x.get("term") or "").split() or [""])[-1] in _TOLD_BY
+    if e["kind"] != "name" or not 0 < j < len(p) - 1 or not told(e) or not told(p[j + 1]):
+        return None
+    if ASK_WORDS & set(norm(p[j - 1]["name"] or "").split()) or not (_skipped_name(p[j - 1]) or _unread_name(p[j - 1])) or not (_skipped_name(p[j + 1]) or _unread_name(p[j + 1])):
+        return None
+    w = norm(e["name"]).split()
+    while len(w) > 1 and w[-1] in _AFTER_NAME:
+        w = w[:-1]
+    v = names.vocab()
+    known = lambda t: v.get(names.written_key(t), 0) >= 10
+    w = [t[:-1] if len(t) > 3 and t[-1] == "ا" and not known(t) and known(t[:-1]) else t for t in w]       # («سمعت خلاسا»)
+    if not w or len(w) > 5 or w[0] == "و" or any(re.search(r"\d", t) or (t in _NO_MAN and not (t in _LOOKS_LIKE_A_NAME and len(w) > 2)) or t in _NOBODY or t in _THEN_TEXT or t in ASK_WORDS or t in _SKIP_STOP or t == "و" for t in w) or not_a_narrator(" ".join(w)):
+        return None
+    nisba = lambda t: len(t) >= 5 and t[:2] == "ال" and t[-1] == "ی"
+    if w[0] in _RELATIVE_WORDS or any(t[0] == "و" and t[1:] in _TOLD_BY or t[0] == "و" and len(t) > 3 and known(t[1:]) and not known(t) or t[0] == "و" and names.is_usual(names.written_key(t[1:])) for t in w[1:]):      # («شعبة وحجاج»: two men)
+        return None
+    return " ".join(w) if all(nisba(t) or known(t) for t in w) else None
+
+
 def _stands(toks: List[str], words: str, at: int) -> Optional[Tuple[int, int]]:
     """Where the words stand in the text, from word ``at`` on."""
     w = norm(words or "").split()
@@ -632,7 +662,7 @@ def _with_skipped(ch: dict, rec: dict) -> dict:
         for j in range(span[n][1], end):
             words = set(norm(f"{p[j].get('term') or ''} {p[j]['raw']}").split())
             got = _skipped_name(p[j]) if not words & _SKIP_STOP else None
-            unread = _unread_name(p[j]) if got is None and not words & _SKIP_STOP else None
+            unread = (_unread_name(p[j]) or _told_between(p, j)) if got is None and not words & _SKIP_STOP else None
             if unread and j < 100:
                 got_here.append((own[n][0], _elem(SKIP_BASE + j, unread, p[j].get("term"), "name", raw=unread, skipped=True)))
                 continue
@@ -1309,7 +1339,7 @@ def _with_opening(ch: dict, rec: dict) -> dict:
             _with_head(ch, rec, known)
         if not named():
             _with_led(ch, rec)
-        return ch if named() and not _worded(ch, rec) else _with_bare(ch, rec)
+        return _with_story(ch, rec) if named() and not _worded(ch, rec) else _with_bare(ch, rec)
     k = names.written_key(o["name"])
     own = [names.written_key(e["name"] or "") for e in ch["elems"] if e.get("role") != "collector"]
     if any(k == q or f" {k} " in f" {q} " or (len(q.split()) > 1 and f" {q} " in f" {k} ") for q in own if q):
@@ -1322,6 +1352,41 @@ def _with_opening(ch: dict, rec: dict) -> dict:
         ch["speaker"] = dict(kind="imam", raw=o["name"], term=o["term"], elem=len(ch["elems"]) - 1)
     ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
     return ch
+
+
+def _with_story(ch: dict, rec: dict) -> dict:
+    """The chain with the one its last man met, asked or heard, told as a story in the first words of the text (``story.met``: «… عن نافع» | «أن رجلا أتى ابن عمر»). A suggestion (flags ``opening``, ``led``,
+    ``story``); ``_story_once`` takes the place back when he stands in the chain under another name, or when nobody knows who he is."""
+    own = [e for e in ch["elems"] if e.get("role") != "collector" and e["kind"] != "collector"]
+    if not own or own[-1].get("imam_hint") or own[-1].get("opening") or sanad_parse.prophet_ends(rec.get("sanad")):
+        return ch
+    ks = [names.written_key(e["name"] or "") for e in own]
+    if ks[-1] in _WORDED_NAMES or ks[-1] in IMAM_KUNYA_END or ks[-1] in IMAM_TITLES:                     # (the Imam tells of another)
+        return ch
+    got = story.met(rec.get("matn"), ks[-1])
+    said = not got and story.said(rec.get("matn"))
+    got = got or said
+    if not got:
+        return ch
+    k = names.written_key(got["name"])
+    i = max((e["i"] for e in ch["elems"]), default=-1) + 1
+    if i >= PAR_BASE or any(q and (f" {k} " in f" {q} " or f" {q} " in f" {k} ") for q in ks):
+        return ch
+    ch["elems"].append(_elem(i, got["name"], got["term"], opening=True, led=True, story=True, **(dict(said=True) if said else {})))
+    return ch
+
+
+def _story_once(rows) -> int:
+    """The places of ``_with_story`` that add nobody go again. Returns how many."""
+    n = 0
+    who = lambda e: e.get("exact") or (e.get("auto") or e.get("sugg") or {}).get("id")
+    for ch, _, places, _ in rows:
+        for s in [e for e in places if e.get("story")]:
+            before = places[places.index(s) - 1] if places.index(s) else {}
+            if not who(s) or any(who(e) == who(s) for e in places if e is not s) or s.get("said") and who(before) in _IMAMS_WHO_TELL:
+                ch["elems"][:] = [x for x in ch["elems"] if x is not s]
+                n += 1
+    return n
 
 
 def _between(here, spans, a, n, b) -> bool:
@@ -1370,7 +1435,8 @@ def _filled(chs: List[dict], rec: dict) -> List[dict]:
     lost = [n for n in range(len(here)) if spans[n] is None and el(n)["kind"] == "name" and not CITED_BASE <= el(n)["i"] < PAR_BASE]
     got = fill.uncovered(toks, spans, [names.written_key(e["name"] or "") for ch in chs for e in ch["elems"]], lambda a, b: not any(_between(here, spans, a, n, b) for n in lost),
                          {names.written_key(el(n)["name"] or "") for n in range(len(here)) if spans[n]} - {names.written_key(el(n)["name"] or "") for n in lost},
-                         {n for n in range(len(here)) if CITED_BASE <= el(n)["i"] < PAR_BASE})
+                         {n for n in range(len(here)) if CITED_BASE <= el(n)["i"] < PAR_BASE},
+                         lambda a, b: [(n, el(n)["name"] or "") for n in lost if _between(here, spans, a, n, b)])
     taken, put = {e["i"] for ch in chs for e in ch["elems"]}, []
     for g in got:
         i = next((i for i in range(SKIP_BASE + 99, SKIP_BASE + 39, -1) if i not in taken), None)
@@ -1386,12 +1452,13 @@ def _filled(chs: List[dict], rec: dict) -> List[dict]:
             while x < len(els) and els[x].get("par") == els[here[a][1]]["i"] and els[x]["i"] >= PAR_BASE:      # (after the men who stand beside him)
                 x += 1
             if g["how"].startswith("pair"):
-                els[here[a][1]].setdefault("par", els[here[a][1]]["i"])
-                e.update(par=els[here[a][1]]["i"], partner=True)
-        put.append((x, e, c))
-    for x, e, c in sorted(put, key=lambda t: (-t[0], t[1]["i"])):             # (of two at one spot the later is put in first; numbers fall in the text's order)
+                beside = put[-1][1] if put and put[-1][2] == c and put[-1][3] == a and (put[-1][1].get("par") is None or put[-1][1]["par"] >= SKIP_BASE) else els[here[a][1]]      # («عن عامر وسالم والقاسم»: beside the new man, not the one before them)
+                beside.setdefault("par", beside["i"])
+                e.update(par=beside["par"], partner=True)
+        put.append((x, e, c, a))
+    for x, e, c, _ in sorted(put, key=lambda t: (-t[0], t[1]["i"])):             # (of two at one spot the later is put in first; numbers fall in the text's order)
         chs[c]["elems"].insert(x, e)
-    for ch in [chs[c] for c in {c for _, _, c in put}]:
+    for ch in [chs[c] for c in {c for _, _, c, _ in put}]:
         if (ch.get("speaker") or {}).get("elem") is not None:
             ch["speaker"] = dict(ch["speaker"], elem=None)
         ch["flags"] = [f for f in ch["flags"] if f != "no_sanad"]
@@ -1685,12 +1752,15 @@ def attach_candidates(chains: List[dict], tradition_of: Dict[str, str]) -> None:
         _add_context(ch)
 
 
+_AFTER_AND = {names.written_key(x) for x in ("عارم", "فاروق", "عطا", "فاطمة", "الكليني", "العياشي", "مندل", "حوثرة")}      # («وعارم», «وفاروق» also stand glued in the databases' own names: by the count they look like words)
+
+
 def _glued_conj(vocab: dict, t: str) -> bool:
     """«ومحمد»: a «و» glued to the next name. The word without it is far more common in the databases' names than the glued word is («ومحمد» 2376,
     «محمد» 103888), or it opens an unnamed group («وعدة من أصحابنا»); a name that begins with «و» («وهب», «وكيع») has no such stem."""
     stem = names.written_key(t[1:])
     n_stem, n_word = vocab.get(stem, 0), vocab.get(t, 0)
-    return (n_stem >= 20 and n_stem >= 10 * n_word) or stem in ("عده", "عدة", "جماعه", "رجل", "رجال", "بعض")
+    return (n_stem >= 20 and n_stem >= 10 * n_word) or stem in _AFTER_AND or stem in ("عده", "عدة", "جماعه", "رجل", "رجال", "بعض")
 
 
 def _split_abd(toks: List[str]) -> List[str]:
@@ -2272,11 +2342,13 @@ def auto_links(chains: List[dict], trad: Dict[str, str], wits: Sequence[dict], t
     n_auto += _bare_hasan(rows, trad) + _bare_sayyid(rows) + _father_fits(rows) + _father_known(rows)
     n_auto -= _refused(rows, again=_corpus_ctx)               # a person the written name does not name: a slip of the pen at most, else what the corpus says of the name
     _clashing(rows)                                           # a likely person who lived in another century than both his neighbours: nobody
+    n_auto -= _too_late(rows)                                 # a man who lived a century after the book: nobody
     _sister_other(rows, wk)                                   # a likely person whom the hadith's other copies contradict: theirs
     _manual_unsure(rows)                                      # what a reader put on a name without being sure: a suggestion, last of all
     n_auto -= _opening_unsure(rows)
     n_auto += _sister_opening(rows, wk)                       # … unless he stands in the isnad of a copy: sure
     n_auto += _stated_once(rows)
+    _story_once(rows)
     for ch, _, places, _ in rows:
         for e in places:
             _auto_candidate(e)
@@ -2926,6 +2998,7 @@ SCHOOL_IMAMS = {norm(k): v for k, v in sanad_parse._DATA["school_imams"].items()
 IMAM_TITLES = {norm(f"{t} {a}"): f"noor:{v['ravi_id']}" for k, v in _IMAMS.items()
                if v.get("ravi_id") and k not in ("prophet", "fatima", "unspecified", "lam_yarwi")
                for a0 in v.get("noor_aliases", []) if " " not in a0.strip() for a in {a0, bare(a0)} for t in ("امام", "الامام")}
+_IMAMS_WHO_TELL = {f"noor:{v['ravi_id']}" for k, v in _IMAMS.items() if v.get("ravi_id") and k not in ("prophet", "fatima", "ali", "hasan", "husayn")}      # who quote others in their own words (``story.said``)
 AUTO_SRC_FA["table"] = "نامِ پیشوا با لقب «الإمام»، از جدول پیشوایان (احمد، مالک، شافعی، بخاری، مسلم؛ امامان با لقبشان: «الإمام الصادق»)"
 
 
@@ -3166,23 +3239,60 @@ SUGG_FA.update(
     author_self="نویسنده در سندِ خودش با کنیه‌اش آمده («حدثنا أبو بكر» در مصنف ابن أبي شيبة)",
     author_father="«أبي» در آغاز سندِ نویسنده پدرِ خودِ اوست، به شمارش پایگاه‌ها",
     cited_author="نامِ نویسنده‌ای که کتابش در پایگاه هست و جز او کسی با این نام نیست، در آغاز سند")
-_CITED: Optional[dict] = None
+_CITED: Optional[Dict[str, list]] = None
 
 
-def _cited_index() -> dict:
-    """{token: {person id}} over the authors table (``authors.json``): authors with exactly one database person and no doubt."""
+# authors no book of the corpus is by, first in a Sunni book: Shirawayh, whose al-Firdaws Kanz al-'Ummal cites a thousand times; «الشيرازي في الألقاب»
+CITED_MORE = {("ديلمي",): ("kg:75570", 509), ("شيرازي",): ("kg:9906", 411)}
+CITED_YEARS, CITED_YEARS_LONG = 70, 100
+_HEARD = re.compile(r"(?:^| )(?:حدث|اخبر|انبا|سمع|ثنا$|نا$|انا$)")        # «حدثنا أبو الحسن الفارسي»: the author's teacher, nobody he cites
+
+
+def _cited_index() -> Dict[str, list]:
+    """{word: [(person id, the words of his name in order, death year)]} over the authors table (``authors.json``): authors with exactly one database person and no doubt."""
     global _CITED
     if _CITED is None:
-        out: Dict[str, set] = defaultdict(set)
+        out: Dict[str, list] = defaultdict(list)
         try:
             for a in json.load(open(authors.AUTHORS_JSON, encoding="utf-8"))["authors"].values():
                 if len(a.get("ids") or []) == 1 and not a.get("ambiguous"):
-                    for t in set(authors.toks(a["author"])):
-                        out[t].add(a["ids"][0])
+                    ts = authors.toks(a["author"])
+                    for t in set(ts):
+                        out[t].append((a["ids"][0], ts, a.get("death")))
         except OSError:
             pass
+        for ts, (pid, year) in CITED_MORE.items():
+            for t in ts:
+                out[t].append((pid, ts, year))
         _CITED = out
     return _CITED
+
+
+def _nisba(t: str) -> bool:
+    return len(t) > 4 and t[-1] in "يی"
+
+
+def _cited_man(toks: Sequence[str], sunni: bool, year) -> Optional[str]:
+    """The author a book of the year ``year`` (its author's death) cites by these words. They stand in his name in this order («علي بن عبد الله» is not «عبد الله بن علي»), and he was dead before the citing author could
+    hear him: who stands first in an author's own isnad is his teacher («أبو بكر النيسابوري» in al-Daraqutni is not Ibn al-Mundhir). A name of several words needs the word of his town or tribe. None: nobody, or several."""
+    try:
+        year = int(float(year or 0))
+    except (TypeError, ValueError):
+        return None
+    if not toks or not year or not (_nisba(toks[-1]) and len(toks) != 2 or len(toks) == 2 and toks[0] == "ابو" and _nisba(toks[1])):
+        return None
+    need = CITED_YEARS if len(toks) == 1 else 0 if len(toks) > 3 and toks[0] == "ابو" else CITED_YEARS_LONG
+    more = CITED_MORE.get(tuple(toks))
+    if sunni and more and year - more[1] >= need:
+        return more[0]
+    ids = set()
+    for pid, ts, died in _cited_index().get(toks[0], ()):
+        it = iter(ts)
+        if all(t in it for t in toks) and not (sunni and pid.startswith("noor:")):
+            died = died or _death(pid)
+            if died and year - int(died) >= need:
+                ids.add(pid)
+    return next(iter(ids)) if len(ids) == 1 else None
 
 
 def _written_for(pid: str, k: str, need: int = 10) -> bool:
@@ -3679,6 +3789,33 @@ def _clashing(rows) -> int:
     return n
 
 
+LATE_YEARS = 100
+_BY_NAME = {"clear_lead", "wide_lead", "wide_lead_weak", "wide_lead_dots", "wide_like", "wide_like_weak", "wide_like_name", "like_written", "default", "corpus_name", "adj", "adj_one", "alike_one_side", "new_person", "new_person_low"}
+
+
+def _too_late(rows) -> int:
+    """A man the name alone (or one neighbour) gave, who died more than ``LATE_YEARS`` after the author of the book, while nobody else of the isnad did («أبو بكر الرازي» in al-Bayhaqi is not one of the year 786). Those who
+    hand a book down died after its author too, but they stand together at its head, or within 150 years with their full names («الشيخ الإمام أبو طاهر السلفي»). The name is left open."""
+    n = 0
+    for _, rec, places, _ in rows:
+        try:
+            year = int(float((rec or {}).get("death") or 0))
+        except (TypeError, ValueError):
+            continue
+        if not year:
+            continue
+        late = []
+        for e in places:
+            died = _death(e.get("exact") or (e.get("auto") or e.get("sugg") or {}).get("id") or "")
+            if died and died > year + LATE_YEARS:
+                late.append(e)
+                full = died <= year + 1.5 * LATE_YEARS and len(norm(e["name"] or "").split()) > 3
+        if len(late) == 1 and not full and not late[0].get("exact") and (late[0].get("auto") or late[0].get("sugg"))["rule"] in _BY_NAME:
+            n += bool(late[0].pop("auto", None))
+            late[0].pop("sugg", None)
+    return n
+
+
 def _right_after(text: str, son: str, rel: str) -> bool:
     """Does «أبيه» stand directly after the son in the text, with nothing but a word or two of transmission between?"""
     s, r = norm(son or "").split(), norm(rel or "").split()[:1]
@@ -3906,9 +4043,8 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
     ``author_self``      a short name at the head of the author's own isnad that the databases write for the author («حدثنا أبو بكر» in Ibn Abi
                          Shayba's Musannaf: his kunya, in 1218 hadiths): the collector himself (suggestion)
     ``author_father``    «أبي» at the head of the author's isnad: his father by the databases' pairs (suggestion)
-    ``cited_author``     the first place is the name of an author the authors table knows by one person (suggestion)"""
+    ``cited_author``     the first place is the name of an author who died long before the book's author, and only one of the authors table has it (_cited_man; suggestion)"""
     n = 0
-    cited = None
     for ch, rec, places, ks in rows:
         shia = (trad.get(ch["wid"]) or ch.get("tradition") or "shia") != "sunni"
         live = [j for j, e in enumerate(places) if e["kind"] in ("name", "relative") and not e.get("frag")]
@@ -3986,11 +4122,9 @@ def _pattern_rules(rows, trad: Dict[str, str]) -> int:
             if i == 0 and e["kind"] == "name" and nxt is not None and not e.get("sugg"):
                 parts = clean_parts(e["name"])
                 toks = [t for t in (authors.toks(parts[0]) if parts else ()) if t]
-                if toks and (len(toks) > 2 or (len(toks) == 1 and len(toks[0]) > 4 and toks[0].endswith(("ي", "ی")))):      # «اسحاق بن ابراهيم» is anybody
-                    cited = cited or _cited_index()
-                    ids = set.intersection(*(cited.get(t, set()) for t in toks))
-                    if len(ids) == 1:
-                        e["sugg"] = dict(id=next(iter(ids)), rule="cited_author", src="authors", prec=0.9)
+                pid = None if _HEARD.search(norm(e.get("term") or "")) else _cited_man(toks, not shia, (rec or {}).get("death"))
+                if pid:
+                    e["sugg"] = dict(id=pid, rule="cited_author", src="authors", prec=0.9)
     return n
 
 

@@ -18,6 +18,15 @@
   build refused-names            data/refused_names.json: persons a written name does not name, by the sources' own links (after chain-narrators)
   build fathers                  data/fathers.json: whose son is whose father, by the sources' own links of «أبيه» (after chain-narrators)
   build copies                   narrators for the hadiths that name none, from their copies in other books or from what stands around them (last of all)
+  build glued                    names glued to the end of the hadith before them, and the «أبيه» after such a name (data/glued_names.json); the first after the rules
+  build ifta                     the men the Saudi Ifta's «جامع السنة» tags in the same hadith (external/icm/ifta); before ``picked``
+  build jawami                   the men «جوامع الكلم» numbers in the same text, from the books our KG lacks (external/icm/jawami); after ``ifta``, before ``picked``
+  build rijal                    open names Namazi's biographies settle by the man's student, teacher and page of Bihar (external/icm/rijal); after ``jawami``, before ``picked``
+  build rezwan                   open names another hadith settles that Rezwan's own relations link with this one (external/icm/rezwan); after ``rijal``, before ``picked``
+  build lead                     open names that are a known man behind other words or another man in one place (data/lead_names.json); after ``rezwan``, before ``missed``
+  build missed                   men the readers saw in the text and no list of ours has (data/missed_names.json); after ``rezwan``, before ``picked``
+  build picked                   the names several men fit: whom the chooser and a language model both name (data/picked_names.json); the very last
+  build process [--show ID]      v02/hadith_process.sqlite: what was done for each hadith, and what it needs next
   build sister-tags              data/sister_tags.json: what a hadith's other copies say about its open and suggested names (a minute; after chain-narrators, before the next one)
   build open-names               the names the table left open, as CSV lists for a rijal expert (candidates, books, the whole hadith; run after chain-narrators)
   build gpt-research --tsv F     data/gpt_research.json + table chain_narrator_research: the open places a researcher read in ChatGPT (run before chain-narrators)
@@ -80,7 +89,8 @@ def main(argv=None) -> int:
     sub.add_parser("eval")
     sub.add_parser("app", add_help=False)           # own parser in icm.app
     hp = sub.add_parser("helper", add_help=False)   # own parser in icm.helper
-    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
+    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "glued", "ifta", "jawami", "rijal", "rezwan", "lead", "missed", "picked", "process", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
+    b.add_argument("--show", type=int, help="process: one hadith")
     b.add_argument("--model", default="BAAI/bge-m3", help="build vec: the embedding model (Hugging Face name)")
     b.add_argument("--limit", type=int, help="build lex / vec: only the first N rows of each corpus (a trial)")
     b.add_argument("--out", help="build lex / vec / parts: another output path")
@@ -157,6 +167,35 @@ def main(argv=None) -> int:
         if a.what == "copies":
             from .build import copies
             copies.run()
+        if a.what == "process":
+            from .build import process
+            print(process.show(a.show)) if a.show else process.run()
+            return 0
+        if a.what == "jawami":
+            from .build import jawami
+            jawami.run()
+        if a.what == "missed":
+            from .build import missed
+            missed.run()
+        if a.what == "rezwan":
+            from .build import rezwan
+            rezwan.run()
+        if a.what == "rijal":
+            from .build import rijal
+            rijal.run()
+        if a.what == "lead":
+            from .build import lead
+            lead.run()
+        if a.what == "glued":
+            from .build import glued
+            glued.run()
+        if a.what == "ifta":
+            from .build import ifta
+            ifta.run()
+        if a.what == "picked":
+            from .build import picked
+            picked.run()
+            return 0
         if a.what == "sister-tags":
             from .build import sister_tags
             sister_tags.run()

@@ -277,6 +277,23 @@ def narrators_apply(c, path: Optional[str] = None, user: str = USER, why: str = 
     return out
 
 
+BY_RIJAL = "راوی‌ای که نور و گراف دانش ندارند؛ از یک کتاب رجال که شاگرد، استاد یا جای او را می‌گوید"
+
+
+def rijal_main(args) -> int:
+    """``python3 -m narwiki rijal [--db PATH] [--yes]``: the men of ``icm build rijal`` whom no database holds, as persons (the same tokens on every machine)."""
+    import argparse
+    from icm.build import rijal
+    a = argparse.ArgumentParser(prog="narwiki rijal"); a.add_argument("--db", default=None); a.add_argument("--yes", action="store_true"); a = a.parse_args(args)
+    c = store.connect(a.db) if a.db else store.connect()
+    persons = rijal.load().get("persons") or []
+    new = [p for p in persons if store.by_ext(c, "wiki", narrator_token(p["key"])) is None]
+    print(f"{len(persons)} persons, {len(new)} not in the wiki yet" + ("" if a.yes else "; nothing written (--yes writes)"))
+    if a.yes:
+        print(narrators_apply(c, rijal.DATA, why=BY_RIJAL)["_made"], "made")
+    return 0
+
+
 SURE = ("name+death", "prefix+death", "hand")
 
 

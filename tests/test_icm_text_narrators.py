@@ -469,3 +469,31 @@ def test_more_ways_to_name_the_book():
     assert f("16 - يج، [الخرائج و الجرائح] ، روت عائشة") == f("1 - الخرائج والجرائح ، روي")
     assert f("و في من لا يحضره الفقيه : و قال الصادق") == ["noor:5507"]
     assert f("3 - عن أبي بصير عن أبي عبد الله") == []
+
+
+def test_a_cited_author_was_dead_before_the_citing_one_could_hear_him(monkeypatch):
+    from icm import identity
+    idx = {}
+    for pid, name, died in (("kg:1", "ابو بكر محمد بن ابراهيم بن المنذر النيسابوري", 318), ("kg:2", "محمد بن اسماعيل البخاري", 256), ("noor:3", "الحسن بن محمد الديلمي", 750), ("kg:4", "عبد الله بن علي الفارسي", 200)):
+        ts = identity.authors.toks(name)
+        for t in set(ts):
+            idx.setdefault(t, []).append((pid, ts, died))
+    for ts, (pid, year) in identity.CITED_MORE.items():
+        idx.setdefault(ts[0], []).append((pid, ts, year))
+    monkeypatch.setattr(identity, "_cited_index", lambda: idx)
+    who = lambda name, sunni, year: identity._cited_man(identity.authors.toks(name), sunni, year)
+    assert who("ابو بكر النيسابوري", True, 385) is None and who("ابو بكر النيسابوري", True, 975) == "kg:1"      # al-Daraqutni heard his own Abu Bakr
+    assert who("البخاري", True, 782) == "kg:2" and who("البخاري", True, None) is None
+    assert who("الديلمي", True, 975) == "kg:75570" and who("الديلمي", False, 1111) is None                       # in a Shia book of that age there are two
+    assert who("علي بن عبد الله الفارسي", True, 900) is None and who("عبد الله بن علي الفارسي", True, 900) == "kg:4" and who("عبد الله بن علي", True, 900) is None
+
+
+def test_a_man_who_died_a_century_after_the_book_is_nobody(monkeypatch):
+    from icm import identity
+    monkeypatch.setattr(identity, "_death", lambda p: {"kg:1": 786, "kg:2": 300, "kg:3": 700}.get(p))
+    e = lambda pid, rule, how="auto": {"kind": "name", "name": "x", how: dict(id=pid, rule=rule)}
+    rows = [(None, dict(death=458), [e("kg:1", "clear_lead"), e("kg:2", "clear_lead")], None), (None, dict(death=458), [e("kg:1", "clear_lead", "sugg"), e("kg:3", "ctx3")], None),
+            (None, dict(death=458), [e("kg:1", "manual")], None), (None, {}, [e("kg:1", "clear_lead")], None),
+            (None, dict(death=650), [dict(e("kg:1", "wide_lead"), name="الشيخ الامام ابو طاهر السلفي")], None), (None, dict(death=458), [dict(e("kg:1", "wide_lead"), name="محمد بن احمد القاضي المالكي")], None)]
+    assert identity._too_late(rows) == 2
+    assert [("auto" in r[2][0] or "sugg" in r[2][0]) for r in rows] == [False, True, True, True, True, False]                 # two late men stand together: they hand the book down

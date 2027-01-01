@@ -267,6 +267,7 @@ def bare(rows) -> set:
 
 def run_shard(shard: int, nshard: int, out: str, log=print, only: Optional[str] = None) -> None:
     from .. import corpus, identity
+    from . import own_isnad
     memoise()
     os.makedirs(out, exist_ok=True)
     db = sqlite3.connect(os.path.join(out, f"shard{shard}.sqlite"))
@@ -277,6 +278,7 @@ def run_shard(shard: int, nshard: int, out: str, log=print, only: Optional[str] 
     per = (len(rows) + nshard - 1) // nshard
     rows = rows[shard * per:(shard + 1) * per]
     have = {r[0] for r in db.execute("select lo from done")}
+    his = {"v02:" + i: x for i, x in own_isnad.todo(c).values()}               # (isnads that hold the page before them)
     for b in range(0, len(rows), BATCH):
         lo = rows[b]
         if lo in have:
@@ -284,6 +286,7 @@ def run_shard(shard: int, nshard: int, out: str, log=print, only: Optional[str] 
         t = time.time()
         pairs = c.execute(f"select id, rowid from hadith where rowid in ({','.join(map(str, rows[b:b + BATCH]))})").fetchall()
         got = {"v02:" + str(i): corpus.get("v02:" + str(i)) for i, _ in pairs}
+        got = {w: dict(r, sanad=his[w]) if r and w in his else r for w, r in got.items()}
         recs = [r for r in got.values() if r]
         hrow_of = {"v02:" + str(i): rid for i, rid in pairs}
         book_of = {w: r.get("book") for w, r in got.items() if r}
@@ -374,6 +377,24 @@ RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل»
              "default": "the best candidate of the name matching, clear enough to be the card's default (a suggestion)",
              "copies": "the hadith names nobody: the last narrator of its other copies in other books, who agree (icm/build/copies.py); a suggestion",
              "unnamed_imam": "a saying with «عليه السلام» but no name: the Imam of the whole book, or the one two of heading, section and the hadith before agree on; a suggestion",
+             "picked": "several men fit the name: the chooser that learned from the known places and a language model name the same one, and the years allow him "
+                       "(icm/build/picked.py, data/picked_names.json); a suggestion. The others who are possible: chain_narrator_maybe",
+             "ifta": "the Saudi Ifta's «جامع السنة» tags the name in the same hadith with this man: an open name, or another man than the suggestion we had (icm/build/ifta.py)",
+             "ifta_same": "the man we suggested is the one the Ifta's «جامع السنة» tags in the same hadith (icm/build/ifta.py)",
+             "ifta_other": "we were sure of another man; the Ifta's «جامع السنة» tags this one, and he is the one who stands beside these neighbours elsewhere (icm/build/ifta.py); a suggestion",
+             "ifta_doubt": "we were sure of him; the Ifta's «جامع السنة» tags another man, and the neighbours do not tell who is right (icm/build/ifta.py); a suggestion since",
+             "ifta_copy": "in another book's copy of this hadith the Ifta's «جامع السنة» tags the same written name, in the same company, with this man (icm/build/ifta.py); a suggestion",
+             "ifta_copy_same": "the man we suggested is the one the Ifta's «جامع السنة» tags in another book's copy of this hadith (icm/build/ifta.py)",
+             "jawami": "«جوامع الكلم» (Offok / Islamweb) numbers the name in the same text with this man: an open name, or another man than the suggestion we had (icm/build/jawami.py); a suggestion",
+             "jawami_added": "a man our reading left out: «جوامع الكلم» has him between these two in an isnad of the same text, and his name stands in our text there (icm/build/jawami.py); a suggestion",
+             "missed": "a language model saw him in the text, no list of ours had him; who he is, by the same written name beside the same men (icm/build/missed.py); a suggestion, or an open name",
+             "glued_father": "the end of the hadith before is glued to the son («… الحديث علي بن إبراهيم عن أبيه»): his father, or he himself, by the sure places of the same son before the same next man (icm/build/glued.py)",
+             "glued": "the end of the written name, after a word that parts two hadiths («الأصل», «يب», «الحديث»), is a name the sure places know before the same next man (icm/build/glued.py); a suggestion",
+             "lead": "the end of the written name is a man the sure places know beside the same neighbour; other words, or another man, stand before him in the place (icm/build/lead.py); a suggestion",
+             "lead_added": "the first of two men who stood in one place («مسدد عبد الوارث بن سعيد»; icm/build/lead.py); a suggestion",
+             "rezwan": "in a hadith Rezwan links with this one as alike or as a part of it, the name stands beside the same man, and there we are sure who he is (icm/build/rezwan.py); a suggestion",
+             "rijal": "Namazi's «مستدركات علم رجال الحديث» has one man who fits: two of his student, his teacher and his page of Bihar agree, or one and his whole name (icm/build/rijal.py); a suggestion",
+             "ifta_added": "a man our reading left out: the Ifta's «جامع السنة» has him in the path of this hadith, and his name stands in our text there (icm/build/ifta.py); a suggestion",
              "derived": "a relative («أبيه», «جده») counted from the narrator before, by the Imams' table or the databases' pairs"}
 
 
@@ -454,6 +475,8 @@ def merge_part(out: str, dst: Optional[str] = None, log=print, second: bool = Fa
     from .. import STAGE_VERSIONS
     c = sqlite3.connect(dst or config.V02_DB, timeout=600, isolation_level=None)
     c.execute("begin")
+    from . import steps
+    were = steps.out(c)                                                      # (what the later steps put in: open places for every rule; they come back at the end where still open)
     n = dict(added=0, filled=0, kept=0, bare=0, raised=0, changed=0, other=0)
     drop, wrong = set(drop), []
     if correct:
@@ -495,6 +518,7 @@ def merge_part(out: str, dst: Optional[str] = None, log=print, second: bool = Fa
                 c.execute("delete from chain_narrator where hrow=? and aid=? and i=?", r[:3])
             c.execute("insert into chain_narrator values (" + ",".join("?" * 19) + ")", r)
             n["filled" if old else "added"] += 1
+    steps.back(c, were)
     _rule_table(c)
     tiers = dict(c.execute("select tier, count(*) from chain_narrator group by 1").fetchall())
     c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in dict(
@@ -673,6 +697,8 @@ def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
     from .. import STAGE_VERSIONS, identity
     c = sqlite3.connect(dst or config.V02_DB, timeout=600, isolation_level=None)
     c.execute("begin")
+    from . import steps
+    were = steps.out(c)                                                      # (what the later steps put in: open places for every rule; they come back at the end where still open)
     c.execute("create table if not exists chain_narrator_before57 as select * from chain_narrator where 0")
     n: Dict[str, int] = {}
     count = lambda k: n.__setitem__(k, n.get(k, 0) + 1)
@@ -763,6 +789,7 @@ def merge_skipped(out: str, dst: Optional[str] = None, log=print) -> dict:
                 put.append(r)
             c.execute("delete from chain_narrator where hrow=? and aid=?", (hrow, aid))
             c.executemany("insert into chain_narrator values (" + ",".join("?" * 19) + ")", put)
+    steps.back(c, were)
     _rule_table(c)
     tiers = dict(c.execute("select tier, count(*) from chain_narrator group by 1").fetchall())
     c.executemany("insert or replace into chain_narrator_meta values (?,?)", [(k, json.dumps(v)) for k, v in dict(

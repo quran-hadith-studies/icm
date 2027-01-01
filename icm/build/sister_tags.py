@@ -32,7 +32,7 @@ from typing import Dict, Optional
 
 from .. import config
 
-OWN = ("sister", "sister_name", "sister_other")
+OWN = ("sister", "sister_name", "sister_other", "ifta_copy_same")
 RELATIVES = {"ابيه", "ابوه", "ابي", "ابو", "جده", "جدي", "عمه", "عمي", "اخيه", "اخي", "امه", "امي", "خاله", "جدته", "عمته", "ابيها"}
 # the rules that count: names in company, our own chains, a copy with a like name. Not: a reader, the source, the father of a settled son.
 COUNTED = {"family", "twin_fuzzy", "ctx3", "ctx3_major", "prev", "prev_major", "next", "next_major", "pnext", "name", "name_major", "name_major_adj", "alike_both",

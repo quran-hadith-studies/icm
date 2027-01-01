@@ -3,6 +3,7 @@
   seed [--db PATH] [--force]            build the wiki database from narrators.sqlite + kg.sqlite (laptop)
   similar [--db PATH] [--only K,K]      add merge suggestions: name_chrono (Noor-KG), noor_dup, kg_dup
   dirayah [--db PATH]                   add Dirayat al-Noor 3 (external/dirayah.sqlite): certain links joined, the rest suggested
+  rijal [--db PATH] [--yes]             the men only a biographical work knows (icm build rijal), before that step's table goes to a site
   deaths [--db PATH] [--yes]            the corrected death years of icm/data/death_years.json, as revertable revisions (run after seed + authors)
   stats [--db PATH]                     counts of persons, ids, revisions, suggestions
   export-revisions [--db PATH] [-o F]   the revisions made after seeding (+ decided suggestions) as JSON
@@ -41,6 +42,9 @@ def main(argv=None) -> int:
     if args[:1] == ["authors"]:                           # book authors as persons (own parser): python3 -m narwiki authors [--yes]
         from . import authors
         return authors.main(args[1:])
+    if args[:1] == ["rijal"]:                             # the men only a biographical work knows: python3 -m narwiki rijal [--yes]
+        from . import authors
+        return authors.rijal_main(args[1:])
     if args[:1] == ["deaths"]:                            # corrected death years (own parser): python3 -m narwiki deaths [--yes]
         from . import deaths
         return deaths.main(args[1:])
