@@ -9,13 +9,14 @@ from .. import config
 
 
 def order() -> list:
-    from . import glued, ifta, jawami, lead, missed, picked, rezwan, rijal
-    return [glued, ifta, jawami, rijal, rezwan, lead, missed, picked]
+    from . import glued, ifta, jawami, lead, mended, missed, paths, picked, rezwan, rijal
+    return [glued, ifta, jawami, rijal, rezwan, lead, missed, picked, mended, paths]
 
 
 def out(c: sqlite3.Connection, after=None) -> list:
     """The steps after ``after`` (None: all of them) taken out, the last one first; returns those that were in."""
     o = order()
+    c.execute("drop table if exists chain_road")                                 # (made of the places as they were: ``build roads`` again, after the last step)
     return [m for m in reversed(o[o.index(after) + 1 if after else 0:]) if m.take_out(c)][::-1]
 
 

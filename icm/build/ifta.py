@@ -59,9 +59,9 @@ def take_out(c: sqlite3.Connection) -> int:
 
 
 def _add(c: sqlite3.Connection, h: int, aid: str, new: list, men: list, rule: str = ADDED, base: int = BASE, src: str = "ifta") -> Dict[str, int]:
-    """New places in one chain: ``new`` = [number and written name of the place he stands behind (or before: side -1), name, key, man, votes, «و»?], in the order of the text."""
+    """New places in one chain: ``new`` = [number and written name of the place he stands behind (or before: side -1), name, key, man, votes, «و»?, named again?], in the order of the text."""
     n = dict(added=0, gone=0, beside=0)
-    for q, (i, k, side, name, key, who, votes, par) in enumerate(new):
+    for q, (i, k, side, name, key, who, votes, par, *again) in enumerate(new):
         rows = c.execute("select rowid, i, k, pid, seq, rule, term from chain_narrator where hrow=? and aid=? order by seq", (h, aid)).fetchall()
         at = next((x for x, r in enumerate(rows) if r[1] == i and r[2] == k), None)
         if at is None:
@@ -70,7 +70,7 @@ def _add(c: sqlite3.Connection, h: int, aid: str, new: list, men: list, rule: st
         z = at + (side > 0)
         while side > 0 and z < len(rows) and (rows[z][5] == rule or rows[z][6] == "و"):                # (behind those already put in there, and behind «الزهري وقتادة»)
             z += 1
-        if any(r[3] == men[who] or r[2] == key for r in rows[max(0, z - 1):z + 1]) or any(r[1] == base + q for r in rows):
+        if not again and any(r[3] == men[who] or r[2] == key for r in rows[max(0, z - 1):z + 1]) or any(r[1] == base + q for r in rows):
             n["beside"] += 1
             continue
         seq = rows[z][4] if z < len(rows) else rows[-1][4] + 1

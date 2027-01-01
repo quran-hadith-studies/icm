@@ -25,7 +25,10 @@
   build rezwan                   open names another hadith settles that Rezwan's own relations link with this one (external/icm/rezwan); after ``rijal``, before ``picked``
   build lead                     open names that are a known man behind other words or another man in one place (data/lead_names.json); after ``rezwan``, before ``missed``
   build missed                   men the readers saw in the text and no list of ours has (data/missed_names.json); after ``rezwan``, before ``picked``
-  build picked                   the names several men fit: whom the chooser and a language model both name (data/picked_names.json); the very last
+  build picked                   the names several men fit: whom the chooser and a language model both name (data/picked_names.json)
+  build mended                   men who cannot be meant, by the book named with them or by the years of their neighbours (data/mended_names.json); after ``picked``
+  build paths                    the other men on the Ifta's paths whose names stand in our text (external/icm/ifta/ifta_more.json); the last step
+  build roads                    the roads of the isnads that are more than one chain (table chain_road); after every step
   build process [--show ID]      v02/hadith_process.sqlite: what was done for each hadith, and what it needs next
   build sister-tags              data/sister_tags.json: what a hadith's other copies say about its open and suggested names (a minute; after chain-narrators, before the next one)
   build open-names               the names the table left open, as CSV lists for a rijal expert (candidates, books, the whole hadith; run after chain-narrators)
@@ -89,7 +92,7 @@ def main(argv=None) -> int:
     sub.add_parser("eval")
     sub.add_parser("app", add_help=False)           # own parser in icm.app
     hp = sub.add_parser("helper", add_help=False)   # own parser in icm.helper
-    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "glued", "ifta", "jawami", "rijal", "rezwan", "lead", "missed", "picked", "process", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
+    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "glued", "ifta", "jawami", "rijal", "rezwan", "lead", "missed", "picked", "mended", "paths", "roads", "process", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
     b.add_argument("--show", type=int, help="process: one hadith")
     b.add_argument("--model", default="BAAI/bge-m3", help="build vec: the embedding model (Hugging Face name)")
     b.add_argument("--limit", type=int, help="build lex / vec: only the first N rows of each corpus (a trial)")
@@ -192,6 +195,9 @@ def main(argv=None) -> int:
         if a.what == "ifta":
             from .build import ifta
             ifta.run()
+        if a.what in ("mended", "paths", "roads"):
+            from .build import mended, paths, roads
+            dict(mended=mended, paths=paths, roads=roads)[a.what].run()
         if a.what == "picked":
             from .build import picked
             picked.run()

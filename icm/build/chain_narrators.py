@@ -316,6 +316,7 @@ def merge(out: str, dst: Optional[str] = None, log=print) -> dict:
         c.execute(f"attach ? as s{k}", (os.path.join(out, f),))
     c.execute("begin")
     c.execute("drop table if exists main.chain_narrator")
+    c.execute("drop table if exists main.chain_road")
     c.execute(TABLE.replace("create table chain_narrator", "create table main.chain_narrator"))
     n = 0
     for k, f in enumerate(shards):
@@ -377,6 +378,8 @@ RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل»
              "default": "the best candidate of the name matching, clear enough to be the card's default (a suggestion)",
              "copies": "the hadith names nobody: the last narrator of its other copies in other books, who agree (icm/build/copies.py); a suggestion",
              "unnamed_imam": "a saying with «عليه السلام» but no name: the Imam of the whole book, or the one two of heading, section and the hadith before agree on; a suggestion",
+             "mended": "another man than the rules gave: the author's book is named with him, or the years of the men around him forbid the other (icm/build/mended.py); open where nobody fits",
+             "ifta_path": "a new place: the Ifta's «جامع السنة» has him on a path of the same hadith and his name stands in our text there (icm/build/paths.py); a suggestion",
              "picked": "several men fit the name: the chooser that learned from the known places and a language model name the same one, and the years allow him "
                        "(icm/build/picked.py, data/picked_names.json); a suggestion. The others who are possible: chain_narrator_maybe",
              "ifta": "the Saudi Ifta's «جامع السنة» tags the name in the same hadith with this man: an open name, or another man than the suggestion we had (icm/build/ifta.py)",
