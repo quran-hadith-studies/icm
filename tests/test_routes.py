@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 
 from icm import fill, routes
-from icm.build import chain_narrators as C, ifta, mended, paths, picked, roads
+from icm.build import chain_narrators as C, ifta, mended, paths, picked, roads, wording
 
 
 def roads_of(text, names, who=None, near=None, head=0):
@@ -106,3 +106,32 @@ def test_a_man_told_of_by_the_one_before_him_does_not_stand_beside_him(tmp_path)
     for _ in range(2):
         roads.run(f, data={}, log=lambda *_: None, workers=1)
         assert [r[0] for r in sqlite3.connect(f).execute("select term from chain_narrator order by seq")] == ["حدثنا", "عن", "ان", "و"]
+
+
+def _words():
+    from collections import Counter
+    n = Counter({"یجلس": 900, "رکعتی": 50, "الفجر": 800, "حمزه": 1000, "عطا": 1000, "سلیک": 40, "نادر": 2, "ان": 9000, "صفوان": 500, "بن": 9000, "یحیی": 900, "علی": 9000, "الحایط": 80, "العمر": 90, "کی": 80})
+    at = Counter({"حمزه": 800, "عطا": 700, "سلیک": 20, "صفوان": 400, "یحیی": 800, "علی": 5000})
+    return wording.Words(n, at, Counter({"العمرکی": 9}), Counter())
+
+
+def test_words_of_the_text_are_no_narrators_and_people_stay():
+    w = _words()
+    assert w.no_name("يجلس", "یجلس") and w.no_name("ركعتي الفجر", "رکعتی الفجر") and w.no_name("يجلس علي الحائط", "یجلس علی الحائط")
+    for x in ("حمزه", "لعطاء", "سليكا", "نادر", "رجلا", "جبرييل", "الطايي", "العمر كي", "يجلس حمزه", "علي", "ابوموسي"):
+        assert not w.no_name(x, x), x
+    assert not w.no_name("يجلس", "یجلس ان صفوان بن یحیی")                     # (the key is cut short; the man stands in the written piece)
+
+
+def test_wording_goes_out_of_the_list_and_comes_back(db):
+    c = sqlite3.connect(db)
+    c.execute("update chain_narrator set pid = null, tier = 'none', rule = 'open:no_candidate' where i = 4")
+    c.commit()
+    k = c.execute("select k from chain_narrator where i = 4").fetchone()[0]
+    c.close()
+    data = {"v02:70#t": [[4, k], [1, "روح"]]}
+    assert wording.run(db, data, Q) == dict(no_name=1, gone=1)                 # (a man who was found stays)
+    row = lambda: sqlite3.connect(db).execute("select tier, rule from chain_narrator where i = 4").fetchone()
+    assert row() == ("frag", wording.RULE)
+    wording.run(db, {}, Q)
+    assert row() == ("none", "open:no_candidate")

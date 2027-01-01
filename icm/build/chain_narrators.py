@@ -378,6 +378,7 @@ RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل»
              "default": "the best candidate of the name matching, clear enough to be the card's default (a suggestion)",
              "copies": "the hadith names nobody: the last narrator of its other copies in other books, who agree (icm/build/copies.py); a suggestion",
              "unnamed_imam": "a saying with «عليه السلام» but no name: the Imam of the whole book, or the one two of heading, section and the hadith before agree on; a suggestion",
+             "wording_word": "no narrator: words of the text («یجلس», «رکعتی الفجر»); none of them stands where names stand in all the texts (icm/build/wording.py, data/wording_places.json)",
              "mended": "another man than the rules gave: the author's book is named with him, or the years of the men around him forbid the other (icm/build/mended.py); open where nobody fits",
              "ifta_path": "a new place: the Ifta's «جامع السنة» has him on a path of the same hadith and his name stands in our text there (icm/build/paths.py); a suggestion",
              "picked": "several men fit the name: the chooser that learned from the known places and a language model name the same one, and the years allow him "
