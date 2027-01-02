@@ -33,7 +33,9 @@
   build conventions              what holds in one book only (data/book_conventions.json): the author of the book a commentary repeats stands before its isnads; after ``regained``
   build merged                   the narrators of all copies of a hadith side by side: a hand-tagged man at the same place of the same isnad counts here too (data/merged_names.json); after ``regained``
   build wording                  open "narrators" that are words of the text become no narrator (data/wording_places.json, made by python -m icm.build.wording); before ``roads``
+  build sourced                  the isnad of the book a hadith names, where the hadith leaves it out (data/sourced.json)
   build roads                    the roads of the isnads that are more than one chain (table chain_road); after every step
+  build speaker                  where the isnad ends with the Prophet's words (table chain_speaker); after every step
   build process [--show ID]      v02/hadith_process.sqlite: what was done for each hadith, and what it needs next
   build sister-tags              data/sister_tags.json: what a hadith's other copies say about its open and suggested names (a minute; after chain-narrators, before the next one)
   build open-names               the names the table left open, as CSV lists for a rijal expert (candidates, books, the whole hadith; run after chain-narrators)
@@ -97,7 +99,7 @@ def main(argv=None) -> int:
     sub.add_parser("eval")
     sub.add_parser("app", add_help=False)           # own parser in icm.app
     hp = sub.add_parser("helper", add_help=False)   # own parser in icm.helper
-    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "glued", "ifta", "jawami", "rijal", "rezwan", "lead", "missed", "picked", "mended", "paths", "opener", "wording", "regained", "conventions", "merged", "roads", "process", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
+    b = sub.add_parser("build"); b.add_argument("what", choices=["kg", "noor", "termdf", "books", "hadithai", "names", "authors", "twins", "chain-narrators", "corpus-ctx", "sister-tags", "same-man", "fathers", "refused-names", "copies", "glued", "ifta", "jawami", "rijal", "rezwan", "lead", "missed", "picked", "mended", "paths", "opener", "wording", "regained", "conventions", "merged", "sourced", "roads", "speaker", "process", "open-names", "gpt-research", "model", "roots", "lex", "vec", "parts", "all"])
     b.add_argument("--show", type=int, help="process: one hadith")
     b.add_argument("--model", default="BAAI/bge-m3", help="build vec: the embedding model (Hugging Face name)")
     b.add_argument("--limit", type=int, help="build lex / vec: only the first N rows of each corpus (a trial)")
@@ -200,9 +202,9 @@ def main(argv=None) -> int:
         if a.what == "ifta":
             from .build import ifta
             ifta.run()
-        if a.what in ("mended", "paths", "opener", "wording", "regained", "conventions", "merged", "roads"):
-            from .build import conventions, mended, merged, opener, paths, regained, roads, wording
-            dict(mended=mended, paths=paths, opener=opener, wording=wording, regained=regained, conventions=conventions, merged=merged, roads=roads)[a.what].run()
+        if a.what in ("mended", "paths", "opener", "wording", "regained", "conventions", "merged", "sourced", "roads", "speaker"):
+            from .build import conventions, mended, merged, opener, paths, regained, roads, sourced, speaker, wording
+            dict(mended=mended, paths=paths, opener=opener, wording=wording, regained=regained, conventions=conventions, merged=merged, sourced=sourced, roads=roads, speaker=speaker)[a.what].run()
         if a.what == "picked":
             from .build import picked
             picked.run()

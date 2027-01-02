@@ -385,6 +385,8 @@ RULE_TEXT = {"": "an unnamed narrator: the written words name nobody («رجل»
              "merged": "the nearly identical copies of the hadith have another man, or one where we had nobody, at the same place of the same isnad, tagged there by hand (an open name: also our own sure man of a copy); a suggestion (icm/build/merged.py)",
              "merged_added": "a new place: a hand-tagged, nearly identical copy of the hadith has him, and his name stands in our words at that place (icm/build/merged.py); a suggestion",
              "book_base": "a new place: the book is a commentary, and he is the author of the book whose isnads it repeats (icm/build/conventions.py, data/book_conventions.json); a suggestion",
+             "sourced": "a new place: the hadith names the book it takes from and leaves him out; he stands in that book's own hand-tagged isnad of the same hadith (icm/build/sourced.py); a suggestion",
+             "sourced_text": "the same, and his name stands in our words behind our last narrator; a suggestion",
              "merged_same": "our suggestion, and a hand-tagged copy of the hadith has the same man at the same place (icm/build/merged.py)",
              "opener": "a new place: the text opens with him («أن عمر سئل …») where the isnad stops; the verb is one with which the Ifta counts him as a narrator, and the last man narrates from him elsewhere (icm/build/opener.py); a suggestion",
              "ifta_path": "a new place: the Ifta's «جامع السنة» has him on a path of the same hadith and his name stands in our text there (icm/build/paths.py); a suggestion",

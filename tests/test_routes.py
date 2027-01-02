@@ -224,3 +224,53 @@ def test_words_between_two_isnads_do_not_hide_the_border():
     roads._near = {}
     short = [r for r in rows if r[1] < 4]
     assert roads.without_words(keys, short, {("t", 3)}) == short
+
+
+def test_the_book_a_hadith_names_gives_its_isnad(db):
+    from icm.build import sourced
+    c = sqlite3.connect(db)
+    rows = lambda: c.execute("select i, pid, tier, rule from chain_narrator order by seq").fetchall()
+    before = rows()
+    at = c.execute("select i, k from chain_narrator order by seq").fetchall()
+    say = dict(men=["kg:91", "kg:92", "kg:93"], added={"v02:70#t": [800, [[*at[0], "علي", "علي", 0, 0], [*at[0], "عدة من أصحابنا", "عده من اصحابنا", -1, 0], [*at[-1], "زيد", "زيد", 1, 1]]]})
+    got = sourced.run(db, say, Q)
+    assert (got["added"], got["open"], got["chains"]) == (2, 1, 1)
+    want = [before[0], (410, "kg:91", "suggested", "sourced"), (411, None, "anon", "sourced")] + before[1:] + [(412, "kg:92", "suggested", "sourced_text")]
+    assert rows() == want                                                # behind the place they follow, in their order
+    assert [r[0] for r in c.execute("select seq from chain_narrator order by seq")] == sorted({r[0] for r in c.execute("select seq from chain_narrator")})
+    sourced.run(db, say, Q)
+    assert rows() == want
+    say["added"]["v02:70#t"][1][0][1] = "read otherwise since"
+    assert sourced.run(db, say, Q)["gone"] == 1 and rows() == before
+
+
+@pytest.mark.parametrize("sanad, matn, last, want", [
+    ("عن أبي البختري عن جعفر بن محمد عن أبيه عن آبائه ع", "قال قال رسول الله ص أنا عند الميزان يوم القيامة", "ابایه", True),
+    ("عن أبي هريرة رضي الله عنه", "أن النبي صلى الله عليه وسلم نهى عن بيع الثمار", "ابی هریره", True),
+    ("عن جابر عن النبي صلى الله عليه وسلم قال", "لا ضرر", "جابر", True),
+    ("عن أبي عبد الله عليه السلام قال", "صلى رسول الله صلى الله عليه وآله بأصحابه", "ابی عبد الله", True),
+    ("", "٤ - عن علي بن جعفر عن أبيه عليه السلام قال قال رسول الله صلى الله عليه وآله الصبر", "ابیه", True),
+    ("عن مسلم بن يسار أن عمر بن الخطاب سئل عن هذه الآية", "وإذ أخذ ربك فقال عمر سمعت رسول الله صلى الله عليه وسلم سئل عنها", "عمر بن الخطاب", True),
+    ("عن مسلم بن يسار عن عمر بن الخطاب", "سألت زيدا فقال زيد سمعت رسول الله", "عمر بن الخطاب", False),
+    ("عن أنس قال", "رأيت النبي صلى الله عليه وسلم يصلي", "انس", False),
+    ("عن أنس قال", "أتى رجل النبي صلى الله عليه وسلم فقال", "انس", False),
+    ("عن أمير المؤمنين عليه السلام", "إلى رسول الله أهدي ناقة", "امیر المومنین", False),
+    ("عن أبي جعفر عليه السلام قال", "لا بأس به قال رسول الله مثل ذلك", "ابی جعفر", False)])
+def test_whose_words_end_the_isnad(sanad, matn, last, want):
+    from icm.build import speaker
+    assert bool(speaker.find(sanad, matn, [last])) == want
+
+
+def test_the_speaker_has_a_table_of_his_own(tmp_path):
+    from icm import config
+    from icm.build import chain_narrators as C, speaker
+    c = sqlite3.connect(tmp_path / "s.sqlite")
+    c.executescript(C.TABLE + "create table hadith(id text, sanad text, matn text)")
+    off = config.NOOR_OFFSET
+    c.executemany("insert into hadith(rowid, id, sanad, matn) values (?,?,?,?)", [(1, "70", "عن زيد عن جابر", "قال رسول الله صلى الله عليه وسلم: نعم"), (2, str(off + 5), "عن زيد", "لا بأس به"), (3, "72", "عن زيد عن رسول الله", "نعم")])
+    c.executemany("insert into chain_narrator(hrow, aid, i, seq, name, k, pid, tier, role) values (?,?,?,?,?,?,?,?,?)", [
+        (1, "v02:70#t", 0, 0, "مؤلف", "مولف", None, "none", "collector"), (1, "v02:70#t", 1, 1, "زید", "زيد", "kg:1", "auto", "narrator"), (1, "v02:70#t", 2, 2, "جابر", "جابر", "kg:2", "auto", "narrator"),
+        (2, f"v02:{off + 5}#0", 1, 1, "زید", "زيد", "kg:1", "exact", "narrator"), (3, "v02:72#t", 1, 1, "زید", "زيد", "kg:1", "auto", "narrator"), (3, "v02:72#t", 2, 2, "رسول الله", "رسول الله", speaker.PROPHET, "auto", "narrator")])
+    c.commit()
+    assert speaker.run(str(tmp_path / "s.sqlite"), log=lambda *a: None, noor={(5, 0): "رسول الله ص"}) == dict(words=1, noor=1, hadiths=2)
+    assert c.execute("select hrow, pid, tier from chain_speaker order by 1").fetchall() == [(1, speaker.PROPHET, "auto"), (2, speaker.PROPHET, "exact")]      # (3: he is a place of the chain already)
