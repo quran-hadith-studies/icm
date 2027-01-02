@@ -8,7 +8,7 @@ from icm.text import norm
 WRITTEN = {names.written_key(x) for x in (
     "جابر الجعفي", "أبو جعفر محمد بن علي", "محمد بن علي", "أبو جعفر", "أبو عبد الله", "أبو الحسن", "عبيد الله بن علي الحلبي", "يزيد بن عبد الملك", "المفضل بن صالح", "كثير بن زيد", "محمد بن عيسى",
     "أبو بكر بن إسحاق", "عمران بن حصين", "زيد بن علي", "محمد بن مسلم", "أبو حنيفة", "أبو هريرة", "علي بن محمد", "سعيد بن جبير", "ابن عباس", "سعيد بن المسيب")}
-USUAL = WRITTEN | {names.written_key(x) for x in ("سفيان", "السكوني", "الحسن", "عائشة", "محمد", "علي", "أحمد")}
+USUAL = WRITTEN | {names.written_key(x) for x in ("سفيان", "السكوني", "الحسن", "عائشة", "محمد", "علي", "أحمد", "مثنى بن عبد السلام")}
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +22,12 @@ def free(sanad, places, **kw):
     toks = [y for t in norm(sanad).split() for y in fill.parts(t)]
     spans = fill.lay([fill.spelled(t)[0] for t in toks], [fill.words(p) for p in places])
     return [(g["name"], g["after"], g["how"]) for g in fill.uncovered(toks, spans, [names.written_key(p) for p in places], **kw)]
+
+
+def test_abd_al_salam_is_a_name_not_a_greeting():
+    """«عبد السلام»: the second word is no honorific, so the man between two others is seen."""
+    got = free("عن منصور بن حازم عن مثنى بن عبد السلام عن كرب الصيرفي", ["منصور بن حازم", "كرب الصيرفي"])
+    assert [g[0] for g in got] == [norm("مثنى بن عبد السلام")]
 
 
 def test_an_imam_hidden_in_praise():

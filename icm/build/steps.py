@@ -9,8 +9,8 @@ from .. import config
 
 
 def order() -> list:
-    from . import conventions, glued, ifta, jawami, lead, mended, merged, missed, opener, paths, picked, regained, rezwan, rijal, sourced, wording
-    return [glued, ifta, jawami, rijal, rezwan, lead, missed, picked, mended, paths, opener, wording, regained, conventions, merged, sourced]
+    from . import conventions, glued, ifta, jawami, lead, mended, merged, missed, opener, paths, picked, regained, rezwan, rijal, sourced, wording, written
+    return [glued, ifta, jawami, rijal, rezwan, lead, missed, picked, mended, paths, opener, wording, regained, conventions, merged, sourced, written]
 
 
 def out(c: sqlite3.Connection, after=None) -> list:

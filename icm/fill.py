@@ -375,8 +375,8 @@ _OF_GOD = _N("عبد", "عبيد", "هبة", "فضل", "سعد", "نصر", "حم
 
 
 def honours(t: Sequence[str], z: int) -> bool:
-    """An honorific at word ``z``; «الله» after «عبد / هبة …» is the name's, «سلام» after «بن» too."""
-    return t[z] in _HON and not (t[z] == norm("الله") and z and t[z - 1] in _OF_GOD) and not (t[z] == "سلام" and (z and t[z - 1] in IBN or z + 1 >= len(t) or t[z + 1] not in _HON))
+    """An honorific at word ``z``; «الله» after «عبد / هبة …» is the name's, «سلام» after «بن» too, and «السلام» after «عبد»."""
+    return t[z] in _HON and not (t[z] == norm("السلام") and z and t[z - 1] == norm("عبد")) and not (t[z] == norm("الله") and z and t[z - 1] in _OF_GOD) and not (t[z] == "سلام" and (z and t[z - 1] in IBN or z + 1 >= len(t) or t[z + 1] not in _HON))
 
 
 _MY_FATHER = _N("حدثني", "أخبرني", "حدثنا")                                  # («حدثني أبي عن ابن أبي عمير» may begin an isnad)
